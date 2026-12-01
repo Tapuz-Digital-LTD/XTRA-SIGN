@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { ForbiddenError, requireSession, UnauthorizedError } from '@/server/auth/session'
+import { ForbiddenError, requireStaff, UnauthorizedError } from '@/server/auth/session'
 import { resendAgreement } from '@/server/documents/send-agreement'
 import type { Channel } from '@/server/documents/send-validation'
 import { CsrfError, assertSameOrigin } from '@/server/http/csrf'
@@ -9,7 +9,7 @@ import { consume } from '@/server/http/rate-limit'
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(request)
-    const session = await requireSession()
+    const session = await requireStaff()
     const { id } = await context.params
 
     // Reminders send real messages to real people; cap how fast they can go out.

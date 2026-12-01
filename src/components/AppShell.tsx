@@ -19,6 +19,7 @@ const NAV = [
   { href: '/projects', label: 'קמפיינים' },
   { href: '/reports', label: 'דוחות ומעקב' },
   { href: '/templates', label: 'תבניות' },
+  { href: '/operations', label: 'תפעול' },
   { href: '/settings', label: 'הגדרות' },
 ]
 

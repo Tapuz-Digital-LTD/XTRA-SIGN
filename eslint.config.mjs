@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The CRM panel: its own small package, plain JavaScript, built with its own tools.
+    "fireberry/**",
   ]),
 ]);
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireSession, UnauthorizedError } from '@/server/auth/session'
 import { CsrfError, assertSameOrigin } from '@/server/http/csrf'
 import { MAX_FILE_BYTES } from '@/server/documents/file-validation'
+import { opsUploadPrefix } from '@/server/ops-forms/ops-forms'
 import { getStorage, storageIsConfigured } from '@/server/storage/blob'
 import { keyFromSegments } from '@/server/storage/key-path'
 import { verifyDevDownload } from '@/server/storage/local'
@@ -30,15 +31,19 @@ export async function PUT(request: Request, context: { params: Promise<{ key: st
 
   try {
     assertSameOrigin(request)
-    const session = await requireSession()
     const { key: segments } = await context.params
+    // A customer filling an operations form has no session: their link stands
+    // in for it, and confines the upload to that one form's folder.
+    const opsToken = request.headers.get('x-ops-form-token')
+    const prefix = opsToken ? await opsUploadPrefix(opsToken) : `org/${(await requireSession()).organizationId}/`
+    if (!prefix) return disabled()
 
     // Segments arrive already decoded from the router. Decoding them again is
     // exactly how `%252e%252e` becomes `..` after a check has already passed,
     // so they are used as-is. The helper refuses traversal, embedded separators
     // and control characters BEFORE applying the tenant prefix — a `startsWith`
     // on a string containing `..` sees the prefix and misses the escape.
-    const key = keyFromSegments(segments, `org/${session.organizationId}/`)
+    const key = keyFromSegments(segments, prefix)
     if (!key) return disabled()
 
     const bytes = Buffer.from(await request.arrayBuffer())

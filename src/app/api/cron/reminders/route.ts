@@ -1,4 +1,5 @@
 import { and, between, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { runOpsFormCron } from '@/server/ops-forms/ops-forms'
 import { NextResponse } from 'next/server'
 import { notificationConfigOf } from '@/server/projects/notification-settings'
 import { brandFor, type EmailBrand } from '@/server/mail/brand'
@@ -159,9 +160,14 @@ export async function GET(request: Request) {
 
   const abandoned = await sendLinksToAbandonedRegistrations()
   const digests = await sendDailyDigests()
+  // Operations forms: the reminders that came due, and corrections customers saved without sending.
+  const opsForms = await runOpsFormCron().catch((error) => {
+    log.error('ops form cron failed', { error: String(error) })
+    return { reminders: 0, updates: 0 }
+  })
 
   log.info('reminder run complete', { candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned })
-  return NextResponse.json({ ok: true, candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned })
+  return NextResponse.json({ ok: true, candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned, opsForms })
 }
 
 /**

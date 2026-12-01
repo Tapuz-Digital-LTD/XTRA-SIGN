@@ -31,7 +31,8 @@ const ABANDONED = 'abandoned'
 /** How long a reservation may sit without an outcome before another attempt may take the slot. */
 export const RESERVATION_TTL_MS = 2 * 60_000
 
-export type DispatchEvent = 'invitation' | 'reminder'
+/** `ops_form` / `ops_form_reminder` are the operations form's own pair: no agreement behind them, and their own cooldown. */
+export type DispatchEvent = 'invitation' | 'reminder' | 'ops_form' | 'ops_form_reminder'
 export type DispatchChannel = 'sms' | 'email' | 'whatsapp'
 
 export type DispatchLead = { id: string; organizationId: string; groupId: string; agreementId: string | null; status: string; phone: string | null; email: string | null }

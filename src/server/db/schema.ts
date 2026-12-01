@@ -97,6 +97,9 @@ export const organizations = pgTable('organizations', {
    * whole object is read and written together from one settings screen.
    */
   notificationPrefs: jsonb('notification_prefs'),
+  /** The operations form's default questions and who is emailed when a
+   * customer finishes one, as `{ questions, recipients }`. Null = the defaults in code. */
+  opsFormConfig: jsonb('ops_form_config'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 })
 
@@ -281,10 +284,31 @@ export const userSessions = pgTable(
       .notNull()
       .references(() => users.id),
     sessionHash: text('session_hash').notNull(),
+    /** 'web' = the dashboard's own login; 'embed' = opened from inside the CRM, and honoured only by the embed surfaces. */
+    kind: text('kind').default('web').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('user_sessions_hash_unique').on(t.sessionHash)],
+)
+
+/**
+ * A one-time proof that a browser is signed in to the CRM. We hand out a
+ * nonce, the CRM panel writes it into a CRM record as the signed-in user, and
+ * we read back who created that record. Only the hash is kept.
+ */
+export const embedHandshakes = pgTable(
+  'embed_handshakes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nonceHash: text('nonce_hash').notNull(),
+    /** Hash of a secret only the browser that asked holds (a cookie), so a nonce read off the CRM record is useless to anyone else. */
+    bindingHash: text('binding_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('embed_handshakes_nonce_unique').on(t.nonceHash)],
 )
 
 /**
@@ -1426,4 +1450,82 @@ export const savedReports = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('saved_reports_org_idx').on(t.organizationId, t.updatedAt)],
+)
+
+/**
+ * An operations form: the personal form the operations team sends a customer
+ * after a deal closes, to collect what the order needs. One per customer and
+ * order. It rides on a `project_leads` row in the hidden 'ops_forms' context,
+ * which is what carries its addresses and its sends.
+ *
+ * There is no status column: the state is read off the timestamps
+ * (see `opsFormState` in src/lib/ops-form.ts), so it cannot disagree with them.
+ */
+export const opsForms = pgTable(
+  'ops_forms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    leadId: uuid('lead_id')
+      .notNull()
+      .references(() => projectLeads.id),
+    /**
+     * The secret in the customer's link. Kept readable, like an invitation's
+     * personal link: a reminder has to send the same link again. What it opens
+     * is a form to fill — it can never download a file back.
+     */
+    token: text('token').notNull(),
+    /** Filled by staff = shown to the customer locked; null = the customer is asked. */
+    customerName: text('customer_name'),
+    orderNumber: text('order_number'),
+    contactName: text('contact_name'),
+    /** This form's own copy of the questions, so later edits to the defaults do not reach it. */
+    questions: jsonb('questions').notNull(),
+    answers: jsonb('answers').default({}).notNull(),
+    autoReminders: boolean('auto_reminders').default(true).notNull(),
+    internalNote: text('internal_note'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }),
+    lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
+    openCount: integer('open_count').default(0).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    lastCustomerEditAt: timestamp('last_customer_edit_at', { withTimezone: true }),
+    editNotifiedAt: timestamp('edit_notified_at', { withTimezone: true }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    handledBy: uuid('handled_by'),
+    /** The CRM record this form was sent from (a Fireberry quote's id); null when sent from our own screen. */
+    externalRef: text('external_ref'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('ops_forms_token_unique').on(t.token),
+    index('ops_forms_org_idx').on(t.organizationId, t.createdAt),
+    index('ops_forms_lead_idx').on(t.leadId),
+    index('ops_forms_external_ref_idx').on(t.organizationId, t.externalRef),
+  ],
+)
+
+/** A file a customer attached to an operations form. Removal is soft. */
+export const opsFormFiles = pgTable(
+  'ops_form_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    formId: uuid('form_id')
+      .notNull()
+      .references(() => opsForms.id),
+    storageKey: text('storage_key').notNull(),
+    fileName: text('file_name').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    contentType: text('content_type').notNull(),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).defaultNow().notNull(),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+  },
+  (t) => [index('ops_form_files_form_idx').on(t.formId), uniqueIndex('ops_form_files_key_unique').on(t.storageKey)],
 )

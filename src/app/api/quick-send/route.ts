@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { requireSession } from '@/server/auth/session'
+import { requireStaff } from '@/server/auth/session'
 import { assertSameOrigin } from '@/server/http/csrf'
 import { consume } from '@/server/http/rate-limit'
 import { templateFailure } from '@/server/http/template-errors'
@@ -10,7 +10,7 @@ import { quickSend, type QuickSendRecipient } from '@/server/quick-send/quick-se
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request)
-    const session = await requireSession()
+    const session = await requireStaff()
     // Creates a document, so it spends the same budget an upload does.
     const gate = await consume('upload', session.userId)
     if (!gate.allowed) return NextResponse.json({ error: { message: 'נשלחו יותר מדי מסמכים. נסו שוב מאוחר יותר.' } }, { status: 429, headers: { 'Retry-After': String(gate.retryAfter) } })

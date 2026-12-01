@@ -16,6 +16,7 @@ const ICON: Record<string, string> = {
   new_lead: '+',
   deletion_request: '⌫',
   security_alert: '!',
+  ops_form: '✓',
 }
 
 const TONE: Record<string, string> = {
@@ -27,6 +28,7 @@ const TONE: Record<string, string> = {
   new_lead: 'text-brand',
   deletion_request: 'text-amber-700',
   security_alert: 'text-red-700',
+  ops_form: 'text-green-700',
 }
 
 /**
