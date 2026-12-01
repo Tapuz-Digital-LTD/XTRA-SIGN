@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>טופס תפעול · אב־טיפוס</title>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:SimplerPro;src:url(SimplerPro-Regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:SimplerPro;src:url(SimplerPro-Bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{
+  /* XTRA: taken from the logo — coral red fill, warm charcoal outline */
+  --x-red:#f7414b; --x-red-deep:#e02f39; --x-blue:#5059ff; --x-ink:#212529; --x-blush:#f8f8ff; --x-paper:#fff;
+  --x-line:rgba(80,89,255,.16); --x-soft:rgba(33,37,41,.66); --x-ok:#2e7d32;
+  /* the app's own tokens, for the staff screens */
+  --a-bg:#f8fafc; --a-fg:#0f172a; --a-muted:#64748b; --a-line:#e4e5e7; --a-brand:#2563eb;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:SimplerPro,Rubik,Assistant,system-ui,sans-serif;font-size:17px;line-height:1.5;color:var(--x-ink);background:#ece8e8}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #5059ff;outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* prototype switcher — not part of the product */
+.proto{position:sticky;top:0;z-index:50;display:flex;gap:6px;align-items:center;padding:8px 16px;background:#1e1b1b;color:#fff;font-size:14px;flex-wrap:wrap}
+.proto span{opacity:.7;margin-inline-end:8px}
+.proto button{border:1px solid #ffffff40;background:none;color:#fff;border-radius:999px;padding:6px 14px;cursor:pointer;min-height:36px}
+.proto button[aria-pressed=true]{background:#fff;color:#1e1b1b;font-weight:700}
+.view{display:none}.view.on{display:block}
+
+/* ───────── customer page ───────── */
+.cust{background:var(--x-blush);min-height:100vh;padding:0 16px 120px}
+.cust-top{max-width:640px;margin:0 auto;padding:22px 0 0;display:flex;justify-content:space-between;align-items:center}
+.cust-top img{height:30px;display:block}
+.cust-top a{font-size:15px;color:var(--x-soft)}
+.hello{max-width:640px;margin:34px auto 26px}
+.hello p{margin:0;font-size:18px}
+.hello h1{font-weight:700;font-size:clamp(32px,7.5vw,48px);line-height:1.12;margin:4px 0 12px}
+.hello .sub{color:var(--x-soft);max-width:34em}
+.order{display:inline-flex;gap:8px;align-items:center;margin-top:16px;background:rgba(80,89,255,.08);color:var(--x-blue);border-radius:999px;padding:6px 14px;font-weight:700;font-size:15px}
+.order svg{width:16px;height:16px}
+
+.sheet{max-width:640px;margin:0 auto;background:var(--x-paper);border:1px solid rgba(80,89,255,.08);border-radius:12px;box-shadow:0 4px 24px rgba(33,37,41,.05);padding:8px 24px 24px}
+.q{padding:26px 0;border-bottom:1px solid var(--x-line)}
+.q:last-child{border-bottom:0;padding-bottom:6px}
+.q label.t,.q legend{display:block;font-weight:700;font-size:21px;padding:0;margin-bottom:4px}
+.q .help{color:var(--x-soft);font-size:16px;margin:0 0 12px}
+.q .opt{white-space:nowrap;font-weight:400;font-size:15px;color:var(--x-soft);margin-inline-start:6px}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+/* a fieldset pads after its legend, so the top space moves onto the legend */
+fieldset.q{padding-top:0}fieldset.q>legend{padding-top:26px;margin-bottom:10px}fieldset.q>legend+.help{margin-top:-6px}
+.in{width:100%;border:1px solid var(--x-line);border-radius:8px;padding:13px 14px;background:var(--x-blush);min-height:52px}
+.in:hover{border-color:rgba(80,89,255,.4)}
+.in:focus{border-color:var(--x-blue);outline:0;box-shadow:0 0 0 3px rgba(80,89,255,.24);background:#fff}
+textarea.in{min-height:132px;resize:vertical}
+/* date picker: a popover on desktop, a bottom sheet on a phone */
+.dp{position:relative;max-width:340px}
+.dp-btn{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;text-align:start;font-weight:700}
+.dp-btn svg{width:22px;height:22px;color:var(--x-blue);flex:none}
+.dp-ph{font-weight:400;color:var(--x-soft)}
+.dp-btn[aria-expanded=true]{border-color:var(--x-blue);background:#fff;box-shadow:0 0 0 3px rgba(80,89,255,.24)}
+.dp-pop{position:absolute;inset-inline-start:0;top:calc(100% + 8px);z-index:30;width:336px;background:#fff;border:1px solid rgba(80,89,255,.12);border-radius:16px;box-shadow:0 12px 40px rgba(33,37,41,.16);padding:16px}
+.dp-pop[hidden],.dp-back[hidden]{display:none}
+.dp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.dp-title{font-weight:700;font-size:18px}
+.dp-nav{width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--x-ink);cursor:pointer;display:grid;place-items:center}
+.dp-nav:hover{background:rgba(80,89,255,.08);color:var(--x-blue)}
+.dp-nav:disabled{opacity:.25;cursor:default;background:none;color:var(--x-ink)}
+.dp-nav svg{width:20px;height:20px}
+.dp-week,.dp-grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.dp-week span{font-size:14px;font-weight:700;color:var(--x-soft);padding:6px 0}
+.dp-grid{row-gap:2px}
+.dp-grid button{aspect-ratio:1;min-height:40px;border:0;border-radius:50%;background:none;font-size:16px;cursor:pointer;color:var(--x-ink);padding:0}
+.dp-grid button:hover:not(:disabled){background:rgba(80,89,255,.1)}
+.dp-grid button.today{box-shadow:inset 0 0 0 1.5px var(--x-blue);color:var(--x-blue);font-weight:700}
+.dp-grid button[aria-pressed=true]{background:var(--x-blue);color:#fff;font-weight:700;box-shadow:none}
+.dp-grid button:disabled{color:rgba(33,37,41,.28);cursor:default}
+.dp-foot{display:flex;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--x-line)}
+.dp-foot button{border:0;background:none;color:var(--x-blue);font-weight:700;min-height:44px;padding:0 10px;cursor:pointer;border-radius:8px}
+.dp-foot button:hover{background:rgba(80,89,255,.08)}
+@media (max-width:640px){
+  .dp{max-width:none}
+  .dp-back{position:fixed;inset:0;background:rgba(33,37,41,.45);z-index:60}
+  .dp-pop{position:fixed;inset-inline:0;top:auto;bottom:0;width:auto;z-index:61;border-radius:20px 20px 0 0;border:0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));animation:dpUp .22s ease-out}
+  .dp-grid button{min-height:44px}
+}
+@keyframes dpUp{from{transform:translateY(100%)}to{transform:none}}
+.count{font-size:14px;color:var(--x-soft);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{position:relative;cursor:pointer}
+.chips input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.chips span{display:flex;align-items:center;min-height:46px;padding:0 16px;border:1px solid var(--x-line);border-radius:999px;background:#fff;font-weight:700}
+.chips input:checked+span{background:var(--x-blue);border-color:var(--x-blue);color:#fff}
+.chips input:focus-visible+span{outline:3px solid #212529;outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two span{justify-content:center;text-align:center;padding:0 6px;white-space:nowrap;border-radius:8px;min-height:54px}
+.reveal{margin-top:16px;padding:16px;border-radius:12px;background:rgba(80,89,255,.04)}
+.reveal[hidden]{display:none}
+.reveal p.t2{font-weight:700;margin:0 0 10px}
+.note{font-size:15px;color:var(--x-soft);margin:10px 0 0}
+.drop{border:1.5px dashed rgba(80,89,255,.4);border-radius:12px;padding:22px 16px;text-align:center;background:rgba(80,89,255,.04);cursor:pointer;width:100%}
+.drop b{display:block;font-size:18px;color:var(--x-blue)}
+.drop small{color:var(--x-soft);font-size:15px}
+.files{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.files li{display:flex;align-items:center;gap:10px;border:1px solid var(--x-line);border-radius:8px;padding:8px 12px;font-size:16px}
+.files li svg{width:20px;height:20px;flex:none;color:var(--x-ok)}
+.files li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right}
+.files li button{border:0;background:none;color:var(--x-soft);text-decoration:underline;cursor:pointer;min-height:44px;padding:0 6px}
+.bar{position:fixed;inset-inline:0;bottom:0;background:#fff;box-shadow:0 -4px 24px rgba(33,37,41,.08);padding:12px 16px;z-index:20}
+.bar>div{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:14px}
+.bar .left{flex:1;font-size:16px;line-height:1.3}
+.bar .left b{display:block}
+.bar .left small{color:var(--x-soft);font-size:14px}
+.send{border:0;background:var(--x-red);color:#fff;font-weight:700;font-size:18px;letter-spacing:.2px;border-radius:999px;padding:0 26px;min-height:54px;cursor:pointer;white-space:nowrap}
+.send:hover{background:var(--x-red-deep)}
+.send:disabled{background:rgba(33,37,41,.12);color:rgba(33,37,41,.5);cursor:not-allowed}
+.done{max-width:640px;margin:60px auto;text-align:center}
+.done .mark{width:84px;height:84px;border-radius:50%;background:var(--x-red);display:grid;place-items:center;margin:0 auto 20px}
+.done .mark svg{width:44px;height:44px;color:#fff}
+.done h1{font-size:40px;margin:0 0 10px}
+.done p{color:var(--x-soft);max-width:26em;margin:0 auto 22px}
+.ghost{border:1px solid var(--x-blue);color:var(--x-blue);background:#fff;border-radius:999px;min-height:48px;padding:0 20px;font-weight:700;cursor:pointer}
+
+/* ───────── staff screens (the app's own look) ───────── */
+.app{background:var(--a-bg);color:var(--a-fg);min-height:100vh;font-size:15px}
+.nav{background:#fff;border-bottom:1px solid var(--a-line)}
+.nav>div{max-width:1200px;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:22px;height:58px;overflow-x:auto}
+.nav img{height:20px}
+.nav a{color:var(--a-muted);text-decoration:none;white-space:nowrap;padding:18px 0;border-bottom:2px solid transparent}
+.nav a.on{color:var(--a-fg);font-weight:700;border-color:var(--a-brand)}
+.nav i{font-style:normal;font-size:12px;background:#dbeafe;color:#1d4ed8;border-radius:999px;padding:1px 7px;margin-inline-start:4px;font-weight:700}
+.wrap{max-width:1200px;margin:0 auto;padding:26px 20px 60px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font-size:26px;margin:0}
+.head p{margin:2px 0 0;color:var(--a-muted)}
+.btn{background:var(--a-brand);color:#fff;border:0;border-radius:10px;min-height:44px;padding:0 18px;font-weight:700;cursor:pointer}
+.btn.sec{background:#fff;color:var(--a-fg);border:1px solid var(--a-line)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.filters button{border:1px solid var(--a-line);background:#fff;border-radius:999px;min-height:40px;padding:0 14px;cursor:pointer;color:var(--a-fg)}
+.filters button.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.filters b{font-weight:700;margin-inline-start:6px;opacity:.75}
+.card{background:#fff;border:1px solid var(--a-line);border-radius:12px;overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{text-align:right;font-weight:600;color:var(--a-muted);font-size:13px;padding:12px 16px;border-bottom:1px solid var(--a-line);white-space:nowrap}
+td{padding:14px 16px;border-bottom:1px solid #f1f2f4;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr{cursor:pointer}tbody tr:hover{background:#f8fafc}
+td .n{font-weight:700}td .s{color:var(--a-muted);font-size:13px}
+.st{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-weight:700;font-size:13px;white-space:nowrap}
+.st svg{width:14px;height:14px}
+.st.sent{background:#f1f5f9;color:#475569}.st.open{background:#e0ecff;color:#1d4ed8}
+.st.part{background:#fef3c7;color:#92400e}.st.done{background:#dcfce7;color:#166534}.st.closed{background:#fff;color:#64748b;border:1px solid var(--a-line)}
+.meter{height:6px;background:#eef0f3;border-radius:9px;width:110px;margin-top:6px;overflow:hidden}
+.meter i{display:block;height:100%;background:#d97706;border-radius:9px}
+.link{background:none;border:0;color:var(--a-brand);font-weight:700;cursor:pointer;min-height:44px;padding:0 4px}
+.scroll{overflow-x:auto}
+
+.side{position:fixed;top:52px;bottom:0;inset-inline-end:0;width:min(520px,100%);background:#fff;border-inline-start:1px solid var(--a-line);box-shadow:8px 0 30px #0f172a22;z-index:40;display:none;flex-direction:column}
+.side.on{display:flex}
+.side header{padding:18px 22px;border-bottom:1px solid var(--a-line);display:flex;justify-content:space-between;align-items:center}
+.side header h2{margin:0;font-size:20px}
+.side .body{padding:20px 22px;overflow:auto;flex:1}
+.side footer{padding:14px 22px;border-top:1px solid var(--a-line);display:flex;gap:10px;justify-content:flex-start}
+.x{border:0;background:none;font-size:26px;line-height:1;cursor:pointer;min-width:44px;min-height:44px;color:var(--a-muted)}
+.f{margin-bottom:14px}
+.f label{display:block;font-weight:600;margin-bottom:4px}
+.f small{color:var(--a-muted);font-weight:400}
+.f input[type=text],.f input[type=tel],.f input[type=email]{width:100%;border:1px solid #cbd5e1;border-radius:10px;min-height:44px;padding:0 12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sec-t{font-weight:700;font-size:16px;margin:22px 0 4px}
+.sec-s{color:var(--a-muted);margin:0 0 10px;font-size:14px}
+.ch{display:flex;gap:8px;flex-wrap:wrap}
+.ch label{display:flex;align-items:center;gap:8px;border:1px solid #cbd5e1;border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+.ql{list-style:none;margin:0;padding:0;border:1px solid var(--a-line);border-radius:12px}
+.ql li{display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1px solid #f1f2f4;min-height:48px}
+.ql li:last-child{border-bottom:0}
+.ql li span{flex:1}
+.ql li.off span{color:#94a3b8;text-decoration:line-through}
+.ql em{font-style:normal;font-size:12px;color:var(--a-muted)}
+.sw{appearance:none;width:42px;height:24px;border-radius:99px;background:#cbd5e1;position:relative;cursor:pointer;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw:checked{background:var(--a-brand)}.sw:checked::after{transform:translateX(-18px)}
+.add{display:flex;gap:8px;margin-top:10px}
+.add input{flex:1;border:1px solid #cbd5e1;border-radius:10px;min-height:44px;padding:0 12px}
+dl{margin:0}
+dt{color:var(--a-muted);font-size:13px;margin-top:16px}
+dd{margin:2px 0 0;font-size:16px;white-space:pre-line}
+.tl{list-style:none;margin:8px 0 0;padding:0;font-size:14px;color:var(--a-muted)}
+.tl li{padding:4px 0}
+.tl b{color:var(--a-fg)}
+.fl{display:grid;gap:8px;margin-top:6px}
+.fl a{display:flex;justify-content:space-between;border:1px solid var(--a-line);border-radius:10px;padding:10px 12px;color:var(--a-fg);text-decoration:none}
+.fl a u{color:var(--a-brand);font-weight:700;text-decoration:none}
+@media (max-width:640px){.sheet{padding:4px 18px 18px}.row2{grid-template-columns:1fr}.send{padding:0 20px}}
+</style>
+</head>
+<body>
+
+<div class="proto" role="group" aria-label="תצוגות האב־טיפוס">
+  <span>אב־טיפוס</span>
+  <button data-v="cust" aria-pressed="true">מה הלקוח רואה</button>
+  <button data-v="list" aria-pressed="false">מסך התפעול</button>
+  <button data-v="new" aria-pressed="false">שליחת טופס חדש</button>
+  <button data-v="detail" aria-pressed="false">טופס שהושלם</button>
+</div>
+
+<!-- ═════════ customer ═════════ -->
+<section class="view on" id="v-cust">
+<div class="cust">
+  <div class="cust-top"><img src="xtra-logo.png" alt="XTRA"><a href="#">צריכים עזרה? 03-5555555</a></div>
+
+  <div id="formWrap">
+    <div class="hello">
+      <p>שלום אלקטרה מוצרי צריכה,</p>
+      <h1>כמה פרטים, ואנחנו יוצאים לדרך</h1>
+      <p class="sub">כדי שנכין את ההזמנה שלכם בדיוק כמו שאתם רוצים. מה שתמלאו נשמר לבד, ואפשר לחזור לקישור הזה מתי שנוח.</p>
+      <div class="order"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>הזמנה מספר 48213</div>
+    </div>
+
+    <form class="sheet" id="f" novalidate>
+      <fieldset class="q">
+        <legend>לאיזה אירוע?</legend>
+        <div class="chips" id="ev">
+          <label><input type="radio" name="ev" value="ראש השנה"><span>ראש השנה</span></label>
+          <label><input type="radio" name="ev" value="פסח"><span>פסח</span></label>
+          <label><input type="radio" name="ev" value="חנוכה"><span>חנוכה</span></label>
+          <label><input type="radio" name="ev" value="פורים"><span>פורים</span></label>
+          <label><input type="radio" name="ev" value="יום הולדת"><span>יום הולדת</span></label>
+          <label><input type="radio" name="ev" value="יום האישה"><span>יום האישה</span></label>
+          <label><input type="radio" name="ev" value="אירוע חברה"><span>אירוע חברה</span></label>
+          <label><input type="radio" name="ev" value="תודה והוקרה"><span>תודה והוקרה</span></label>
+          <label><input type="radio" name="ev" value="אחר"><span>אחר</span></label>
+        </div>
+        <div class="reveal" id="evOther" hidden>
+          <label class="t2" for="evText" style="font-weight:700;display:block;margin-bottom:8px">איזה אירוע?</label>
+          <input class="in" id="evText" type="text">
+        </div>
+      </fieldset>
+
+      <div class="q">
+        <label class="t" for="date">מתי להפיץ?</label>
+        <p class="help">התאריך שבו העובדים יקבלו את השי.</p>
+        <div class="dp" id="dp">
+          <input type="hidden" id="date">
+          <button type="button" class="in dp-btn" id="dpBtn" aria-haspopup="dialog" aria-expanded="false">
+            <span id="dpLabel" class="dp-ph">בחירת תאריך</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          </button>
+          <div class="dp-back" id="dpBack" hidden></div>
+          <div class="dp-pop" id="dpPop" role="dialog" aria-label="בחירת תאריך הפצה" hidden>
+            <div class="dp-head">
+              <button type="button" class="dp-nav" id="dpPrev" aria-label="החודש הקודם"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+              <div class="dp-title" id="dpTitle" aria-live="polite"></div>
+              <button type="button" class="dp-nav" id="dpNext" aria-label="החודש הבא"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+            </div>
+            <div class="dp-week" aria-hidden="true"><span>א׳</span><span>ב׳</span><span>ג׳</span><span>ד׳</span><span>ה׳</span><span>ו׳</span><span>ש׳</span></div>
+            <div class="dp-grid" id="dpGrid"></div>
+            <div class="dp-foot"><button type="button" id="dpToday">היום</button><button type="button" id="dpClose">סגירה</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="q">
+        <label class="t" for="greet">מה הברכה?</label>
+        <p class="help">הטקסט שהעובדים יראו כשיקבלו את השי. כתבו בדיוק כמו שתרצו שיופיע.</p>
+        <textarea class="in" id="greet" maxlength="400" placeholder="למשל: עובדים יקרים, שנה טובה ומתוקה! תודה על שנה של עשייה."></textarea>
+        <div class="count"><span id="gc">0</span> מתוך 400 תווים</div>
+      </div>
+
+      <fieldset class="q">
+        <legend>צריך באנרים מותאמים לאירוע?</legend>
+        <p class="help">תמונות עם העיצוב שלכם, שמופיעות לעובדים לצד הברכה.</p>
+        <div class="chips two">
+          <label><input type="radio" name="bn" value="yes"><span>כן</span></label>
+          <label><input type="radio" name="bn" value="no"><span>לא צריך</span></label>
+        </div>
+        <div class="reveal" id="bnWho" hidden>
+          <p class="t2">מי מכין את הבאנרים?</p>
+          <div class="chips two">
+            <label><input type="radio" name="who" value="xtra"><span>XTRA מכינה</span></label>
+            <label><input type="radio" name="who" value="us"><span>אנחנו מכינים</span></label>
+          </div>
+          <p class="note" id="whoNote" hidden></p>
+        </div>
+      </fieldset>
+
+      <div class="q">
+        <label class="t" for="pick">קבצים<span class="opt">לא חובה</span></label>
+        <p class="help">לוגו, באנרים, קובץ עובדים. אפשר לצרף עכשיו או לחזור ולהוסיף אחר כך.</p>
+        <button type="button" class="drop" id="pick"><b>בחירת קבצים</b><small>או גררו אותם לכאן. עד 25MB לקובץ</small></button>
+        <ul class="files" id="files"></ul>
+      </div>
+
+      <div class="q">
+        <label class="t" for="notes">יש עוד משהו שחשוב שנדע?<span class="opt">לא חובה</span></label>
+        <textarea class="in" id="notes" style="min-height:96px"></textarea>
+      </div>
+    </form>
+  </div>
+
+  <div class="done" id="done" hidden>
+    <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1>קיבלנו, תודה!</h1>
+    <p>הפרטים של הזמנה 48213 הגיעו לצוות התפעול של XTRA. אם תרצו לתקן משהו או להוסיף קובץ, הקישור הזה נשאר פתוח עד שנתחיל לעבוד על ההזמנה.</p>
+    <button class="ghost" id="back">חזרה לפרטים</button>
+  </div>
+
+  <div class="bar" id="bar"><div>
+    <div class="left"><b id="left">נשארו 4 פרטים</b><small id="saved">נשמר אוטומטית</small></div>
+    <button class="send" id="send" disabled>שליחה ל־XTRA</button>
+  </div></div>
+</div>
+</section>
+
+<!-- ═════════ staff ═════════ -->
+<section class="view" id="v-app">
+<div class="app">
+  <div class="nav"><div>
+    <img src="xtra-logo.png" alt="XTRA">
+    <a href="#">בית</a><a href="#">ספקים</a><a href="#">לקוחות</a><a href="#">קמפיינים</a><a href="#">הסכמים</a><a href="#">תבניות</a>
+    <a href="#" class="on">תפעול<i>2</i></a><a href="#">הגדרות</a>
+  </div></div>
+  <div class="wrap">
+    <div class="head">
+      <div><h1>טפסי תפעול</h1><p>הפרטים שלקוחות ממלאים אחרי סגירת עסקה.</p></div>
+      <button class="btn" id="openNew">שליחת טופס ללקוח</button>
+    </div>
+    <div class="filters">
+      <button class="on">הכול<b>7</b></button>
+      <button>מחכים ללקוח<b>4</b></button>
+      <button>הושלמו, מחכים לנו<b>2</b></button>
+      <button>טופלו<b>1</b></button>
+    </div>
+    <div class="card scroll"><table>
+      <thead><tr><th>לקוח</th><th>הזמנה</th><th>מצב</th><th>פעילות אחרונה</th><th>תזכורת הבאה</th><th>שלח</th><th></th></tr></thead>
+      <tbody>
+        <tr data-open><td><div class="n">אלקטרה מוצרי צריכה</div><div class="s">דנה לוי</div></td><td>48213</td>
+          <td><span class="st done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>הושלם</span></td>
+          <td>היום 09:42<div class="s">3 קבצים</div></td><td class="s">אין צורך</td><td>מיכל</td><td><button class="link">פתיחה</button></td></tr>
+        <tr data-open><td><div class="n">בנק מזרחי טפחות</div><div class="s">יוסי כהן</div></td><td>48190</td>
+          <td><span class="st done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>הושלם</span><div class="s">הלקוח תיקן אחרי השליחה</div></td>
+          <td>אתמול 16:10</td><td class="s">אין צורך</td><td>רון</td><td><button class="link">פתיחה</button></td></tr>
+        <tr><td><div class="n">שטראוס מים</div><div class="s">נועה ברק</div></td><td>48231</td>
+          <td><span class="st part">במילוי</span><div class="meter"><i style="width:50%"></i></div><div class="s">2 מתוך 4 פרטים</div></td>
+          <td>אתמול 11:05</td><td>מחר 10:00</td><td>מיכל</td><td><button class="link">תזכורת עכשיו</button></td></tr>
+        <tr><td><div class="n">עיריית חולון</div><div class="s">אבי מזרחי</div></td><td>48227</td>
+          <td><span class="st open">נפתח</span><div class="s">נפתח פעמיים, לא מולא</div></td>
+          <td>לפני יומיים</td><td>היום 14:00</td><td>רון</td><td><button class="link">תזכורת עכשיו</button></td></tr>
+        <tr><td><div class="n">טבע תעשיות</div><div class="s">שירה גולן</div></td><td>48240</td>
+          <td><span class="st sent">נשלח</span><div class="s">עוד לא נפתח</div></td>
+          <td>היום 08:15<div class="s">SMS ומייל</div></td><td>בעוד יומיים</td><td>מיכל</td><td><button class="link">תזכורת עכשיו</button></td></tr>
+        <tr><td><div class="n">מגדל ביטוח</div><div class="s">תמר שלום</div></td><td class="s">הלקוח ימלא</td>
+          <td><span class="st sent">נשלח</span><div class="s">2 תזכורות נשלחו, נעצרנו</div></td>
+          <td>לפני 6 ימים</td><td class="s">אין עוד</td><td>רון</td><td><button class="link">תזכורת עכשיו</button></td></tr>
+        <tr><td><div class="n">אל על</div><div class="s">גיל פרץ</div></td><td>48102</td>
+          <td><span class="st closed">טופל</span></td>
+          <td>לפני שבוע</td><td class="s">אין צורך</td><td>מיכל</td><td><button class="link">פתיחה</button></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <!-- new form -->
+  <aside class="side" id="sNew" aria-label="שליחת טופס ללקוח">
+    <header><h2>שליחת טופס ללקוח</h2><button class="x" data-close aria-label="סגירה">×</button></header>
+    <div class="body">
+      <div class="row2">
+        <div class="f"><label for="n1">שם הלקוח <small>אם ריק, הלקוח ימלא</small></label><input id="n1" type="text" value="אלקטרה מוצרי צריכה"></div>
+        <div class="f"><label for="n2">מספר הזמנה <small>אם ריק, הלקוח ימלא</small></label><input id="n2" type="text" value="48213"></div>
+      </div>
+      <div class="f"><label for="n3">שם איש הקשר</label><input id="n3" type="text" value="דנה לוי"></div>
+      <div class="row2">
+        <div class="f"><label for="n4">טלפון</label><input id="n4" type="tel" value="052-5551234" dir="ltr" style="text-align:right"></div>
+        <div class="f"><label for="n5">מייל</label><input id="n5" type="email" value="dana@electra.co.il" dir="ltr" style="text-align:right"></div>
+      </div>
+      <button class="link" style="padding:0">הוספת טלפון או מייל</button>
+
+      <p class="sec-t">איך לשלוח?</p>
+      <div class="ch">
+        <label><input type="checkbox" checked> SMS</label>
+        <label><input type="checkbox" checked> מייל</label>
+        <label><input type="checkbox"> וואטסאפ</label>
+      </div>
+
+      <p class="sec-t">מה שואלים את הלקוח</p>
+      <p class="sec-s">אפשר לכבות שאלה או להוסיף שאלה רק לטופס הזה.</p>
+      <ul class="ql" id="ql">
+        <li><span>לאיזה אירוע?</span><input class="sw" type="checkbox" checked aria-label="לאיזה אירוע"></li>
+        <li><span>מתי להפיץ?</span><input class="sw" type="checkbox" checked aria-label="מתי להפיץ"></li>
+        <li><span>מה הברכה?</span><input class="sw" type="checkbox" checked aria-label="מה הברכה"></li>
+        <li><span>צריך באנרים מותאמים? ומי מכין</span><input class="sw" type="checkbox" checked aria-label="באנרים"></li>
+        <li><span>קבצים</span><em>לא חובה</em><input class="sw" type="checkbox" checked aria-label="קבצים"></li>
+        <li><span>יש עוד משהו שחשוב שנדע?</span><em>לא חובה</em><input class="sw" type="checkbox" checked aria-label="הערות"></li>
+      </ul>
+      <div class="add"><input id="addQ" type="text" placeholder="שאלה נוספת, למשל: כתובת למשלוח" aria-label="שאלה נוספת"><button class="btn sec" id="addBtn">הוספה</button></div>
+
+      <p class="sec-t">תזכורות</p>
+      <div class="ch"><label><input type="checkbox" checked> להזכיר לבד אחרי יומיים ואחרי 4 ימים</label></div>
+    </div>
+    <footer><button class="btn">שליחה ללקוח</button><button class="btn sec">צפייה כמו הלקוח</button></footer>
+  </aside>
+
+  <!-- detail -->
+  <aside class="side" id="sDet" aria-label="פרטי הטופס">
+    <header><div><h2>אלקטרה מוצרי צריכה</h2><span class="s" style="color:var(--a-muted)">הזמנה 48213</span></div><button class="x" data-close aria-label="סגירה">×</button></header>
+    <div class="body">
+      <span class="st done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>הושלם היום 09:42</span>
+      <dl>
+        <dt>סוג האירוע</dt><dd>ראש השנה</dd>
+        <dt>תאריך הפצה</dt><dd>14.9.2027</dd>
+        <dt>ברכה</dt><dd>עובדים יקרים,
+שנה טובה ומתוקה! תודה על שנה של עשייה משותפת.
+הנהלת אלקטרה</dd>
+        <dt>באנרים מותאמים</dt><dd>כן, XTRA מכינה</dd>
+        <dt>הערות הלקוח</dt><dd>חשוב שההפצה תצא לפני 10:00 בבוקר.</dd>
+        <dt>קבצים</dt>
+        <dd><div class="fl">
+          <a href="#"><span dir="ltr">electra-logo.png</span><u>הורדה</u></a>
+          <a href="#"><span dir="ltr">employees-2027.xlsx</span><u>הורדה</u></a>
+          <a href="#"><span dir="ltr">brand-guide.pdf</span><u>הורדה</u></a>
+        </div><button class="link" style="padding:0">הורדת הכול כקובץ אחד</button></dd>
+        <dt>מה קרה עד עכשיו</dt>
+        <dd><ul class="tl">
+          <li><b>שלשום 08:15</b> נשלח ב־SMS ובמייל (מיכל)</li>
+          <li><b>שלשום 13:20</b> הלקוח פתח את הטופס</li>
+          <li><b>אתמול 08:15</b> תזכורת אוטומטית</li>
+          <li><b>אתמול 17:02</b> הלקוח התחיל למלא</li>
+          <li><b>היום 09:42</b> הלקוח שלח. מייל יצא למחלקת התפעול</li>
+        </ul></dd>
+        <dt>הערה פנימית <span style="font-weight:400">(הלקוח לא רואה)</span></dt>
+        <dd><textarea class="in" style="min-height:70px;border-width:1px;border-radius:10px" aria-label="הערה פנימית"></textarea></dd>
+      </dl>
+    </div>
+    <footer><button class="btn">סימון כטופל</button><button class="btn sec">העתקת הקישור</button></footer>
+  </aside>
+</div>
+</section>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+// switcher
+$$('.proto button').forEach(b=>b.onclick=()=>{
+  $$('.proto button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const v=b.dataset.v;
+  $('#v-cust').classList.toggle('on',v==='cust'); $('#v-app').classList.toggle('on',v!=='cust');
+  $('#sNew').classList.toggle('on',v==='new'); $('#sDet').classList.toggle('on',v==='detail');
+  scrollTo(0,0);
+});
+$('#openNew').onclick=()=>$('#sNew').classList.add('on');
+$$('[data-close]').forEach(b=>b.onclick=()=>b.closest('.side').classList.remove('on'));
+$$('tr[data-open]').forEach(r=>r.onclick=()=>$('#sDet').classList.add('on'));
+$$('#ql .sw').forEach(s=>s.onchange=()=>s.closest('li').classList.toggle('off',!s.checked));
+$('#addBtn').onclick=()=>{const v=$('#addQ').value.trim();if(!v)return;
+  const li=document.createElement('li');li.innerHTML='<span></span><em>רק לטופס הזה</em><input class="sw" type="checkbox" checked>';
+  li.querySelector('span').textContent=v;$('#ql').append(li);$('#addQ').value='';};
+
+// customer form
+const val=n=>(document.querySelector(`input[name=${n}]:checked`)||{}).value;
+function refresh(){
+  const ev=val('ev'), bn=val('bn'), who=val('who');
+  $('#evOther').hidden=ev!=='אחר'; $('#bnWho').hidden=bn!=='yes';
+  const n=$('#whoNote'); n.hidden=!who||bn!=='yes';
+  n.textContent=who==='xtra'?'מעולה. צרפו למטה את הלוגו שלכם, ונשלח לכם את הבאנרים לאישור.':'מעולה. צרפו את הבאנרים למטה. אם אתם צריכים את המידות, כתבו לנו בהערות.';
+  $('#gc').textContent=$('#greet').value.length;
+  const miss=[!ev||(ev==='אחר'&&!$('#evText').value.trim()), !$('#date').value, !$('#greet').value.trim(), !bn||(bn==='yes'&&!who)].filter(Boolean).length;
+  $('#left').textContent=miss===0?'הכול מוכן':miss===1?'נשאר פרט אחד':`נשארו ${miss} פרטים`;
+  $('#send').disabled=miss>0;
+}
+$('#f').addEventListener('input',()=>{refresh();const s=$('#saved');s.textContent='שומר…';clearTimeout(s.t);s.t=setTimeout(()=>s.textContent='נשמר אוטומטית',500)});
+let demo=['electra-logo.png','employees-2027.xlsx','banner-1200x628.jpg'],i=0;
+$('#pick').onclick=()=>{const li=document.createElement('li');
+  li.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span></span><button type="button">הסרה</button>';
+  li.querySelector('span').textContent=demo[i++%3];li.querySelector('button').onclick=()=>li.remove();$('#files').append(li);};
+$('#send').onclick=()=>{$('#formWrap').hidden=true;$('#bar').hidden=true;$('#done').hidden=false;scrollTo(0,0)};
+$('#back').onclick=()=>{$('#formWrap').hidden=false;$('#bar').hidden=false;$('#done').hidden=true};
+
+// date picker
+(()=>{
+  const pop=$('#dpPop'),btn=$('#dpBtn'),grid=$('#dpGrid'),back=$('#dpBack'),inp=$('#date');
+  const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const today=new Date();today.setHours(0,0,0,0);
+  let view=new Date(today.getFullYear(),today.getMonth(),1), focusDay=null;
+  const sel=()=>inp.value?new Date(inp.value+'T00:00'):null;
+  const mFmt=new Intl.DateTimeFormat('he-IL',{month:'long',year:'numeric'});
+  const longFmt=new Intl.DateTimeFormat('he-IL',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  function draw(){
+    $('#dpTitle').textContent=mFmt.format(view);
+    $('#dpPrev').disabled=view<=new Date(today.getFullYear(),today.getMonth(),1);
+    grid.innerHTML='';
+    const y=view.getFullYear(),m=view.getMonth(),days=new Date(y,m+1,0).getDate(),s=sel();
+    for(let i=0;i<view.getDay();i++)grid.append(document.createElement('span'));
+    for(let d=1;d<=days;d++){
+      const dt=new Date(y,m,d),b=document.createElement('button');
+      b.type='button';b.textContent=d;b.dataset.d=iso(dt);b.disabled=dt<today;
+      b.setAttribute('aria-label',longFmt.format(dt));
+      b.setAttribute('aria-pressed',!!s&&iso(s)===iso(dt));
+      if(iso(dt)===iso(today))b.classList.add('today');
+      b.tabIndex=-1;grid.append(b);
+    }
+    const f=grid.querySelector(`[data-d="${focusDay}"]:not(:disabled)`)||grid.querySelector('[aria-pressed=true]')||grid.querySelector('button:not(:disabled)');
+    if(f){f.tabIndex=0;if(!pop.hidden)f.focus()}
+  }
+  function open(){const s=sel()||today;view=new Date(s.getFullYear(),s.getMonth(),1);focusDay=iso(s);pop.hidden=back.hidden=false;btn.setAttribute('aria-expanded',true);draw()}
+  function close(){pop.hidden=back.hidden=true;btn.setAttribute('aria-expanded',false);btn.focus()}
+  function pick(v){inp.value=v;const l=$('#dpLabel');l.textContent=longFmt.format(new Date(v+'T00:00'));l.classList.remove('dp-ph');inp.dispatchEvent(new Event('input',{bubbles:true}));close()}
+  btn.onclick=()=>pop.hidden?open():close();
+  back.onclick=close;$('#dpClose').onclick=close;
+  $('#dpToday').onclick=()=>pick(iso(today));
+  $('#dpPrev').onclick=()=>{view.setMonth(view.getMonth()-1);focusDay=null;draw()};
+  $('#dpNext').onclick=()=>{view.setMonth(view.getMonth()+1);focusDay=null;draw()};
+  grid.onclick=e=>{const b=e.target.closest('button');if(b)pick(b.dataset.d)};
+  // RTL: the left arrow moves forward in time
+  const step={ArrowLeft:1,ArrowRight:-1,ArrowDown:7,ArrowUp:-7};
+  pop.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){close();return}
+    const n=step[e.key],cur=e.target.dataset&&e.target.dataset.d;if(!n||!cur)return;
+    e.preventDefault();const d=new Date(cur+'T00:00');d.setDate(d.getDate()+n);if(d<today)return;
+    focusDay=iso(d);view=new Date(d.getFullYear(),d.getMonth(),1);draw();
+  });
+  document.addEventListener('mousedown',e=>{if(!pop.hidden&&!e.target.closest('#dp'))close()});
+})();
+refresh();
+</script>
+</body>
+</html>

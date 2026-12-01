@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next'
 import { buildCsp } from './src/lib/content-security-policy'
+import { embedAncestors } from './src/lib/embed'
 
 const isProd = process.env.NODE_ENV === 'production'
 
@@ -124,6 +125,18 @@ const nextConfig: NextConfig = {
         source: '/join/:path*',
         headers: [
           { key: 'Content-Security-Policy', value: buildCsp({ isProd, frameAncestors: '*' }) },
+          { key: 'X-Frame-Options', value: 'ALLOWALL' },
+        ],
+      },
+      {
+        /**
+         * XTRA Sign inside the CRM. These pages are framed by our own CRM
+         * panel and by nothing else: the allowed origins are named in
+         * SIGN_EMBED_ANCESTORS, and with none named they stay unframeable.
+         */
+        source: '/embed/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: buildCsp({ isProd, frameAncestors: embedAncestors().join(' ') || "'none'" }) },
           { key: 'X-Frame-Options', value: 'ALLOWALL' },
         ],
       },

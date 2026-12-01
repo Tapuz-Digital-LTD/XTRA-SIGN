@@ -44,6 +44,12 @@ export const LIMITS = {
   // network still fits, a script does not.
   leadSubmit: { limit: 10, windowMs: 15 * 60_000 },
   campaignEvent: { limit: 120, windowMs: 60_000 },
+  // A customer's operations form saves as they type. Per link, so one busy
+  // customer cannot starve another; a guessed link gets nowhere anyway.
+  opsFormSave: { limit: 300, windowMs: 15 * 60_000 },
+  opsFormFile: { limit: 60, windowMs: 60 * 60_000 },
+  // Opening XTRA Sign inside the CRM: one proof per browser a month, so this only ever bounds a script.
+  embedHandshake: { limit: 30, windowMs: 15 * 60_000 },
 } as const satisfies Record<string, LimitRule>
 
 export type LimitName = keyof typeof LIMITS

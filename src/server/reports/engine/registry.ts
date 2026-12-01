@@ -171,7 +171,8 @@ const people: EntityDef = {
     left join users ui on ui.id = pl.invited_by
     left join users ua on ua.id = pl.assignee_user_id
     left join lateral (select t.id, t.status, t.link from follow_up_tasks t where t.lead_id = pl.id order by t.created_at desc limit 1) lt on true`,
-  where: (org) => sql`pl.organization_id = ${org} and pl.status <> 'pending' and g.deleted_at is null`,
+  // An operations form rides on a lead in its own hidden context; it is not a person in any campaign.
+  where: (org) => sql`pl.organization_id = ${org} and pl.status <> 'pending' and g.deleted_at is null and g.system_key is distinct from 'ops_forms'`,
   id: sql`pl.id`,
   links: { company: sql`pl.company_id`, agreement: sql`pl.agreement_id`, lead: sql`pl.id`, group: sql`pl.group_id`, task: sql`lt.id` },
   fields: [
@@ -314,7 +315,7 @@ const sends: EntityDef = {
     left join agreements a on a.id = ms.agreement_id
     left join lateral (select r.name from recipients r where r.agreement_id = ms.agreement_id order by r.id limit 1) rc on true
     left join users us on us.id = ms.sent_by`,
-  where: (org) => sql`ms.organization_id = ${org} and ms.is_test = false`,
+  where: (org) => sql`ms.organization_id = ${org} and ms.is_test = false and g.system_key is distinct from 'ops_forms'`,
   id: sql`ms.id`,
   links: { company: sql`pl.company_id`, agreement: sql`ms.agreement_id`, lead: sql`ms.lead_id`, group: sql`ms.group_id`, task: null },
   fields: [

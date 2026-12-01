@@ -1,0 +1,167 @@
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { embedAncestors } from '@/lib/embed'
+import { EMBED_COOKIE, SESSION_COOKIE, getSession, getStaff } from '@/server/auth/session'
+import { getDb, schema } from '@/server/db'
+import { BINDING_COOKIE, finishHandshake, startHandshake } from '../handshake'
+
+const cookieJar = new Map<string, string>()
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
+    set: (name: string, value: string) => void cookieJar.set(name, value),
+    delete: (name: string) => void cookieJar.delete(name),
+  }),
+}))
+
+const db = getDb()
+const HANDSHAKE_OBJECT = 1042
+const CRM_USER = 'AAAAAAAA-1111-2222-3333-444444444444'
+
+/** A CRM that holds whatever "the panel" wrote, and knows its users. */
+function fakeCrm(written: { nonce: string; by: string }[], people: Record<string, { fullname: string; username: string }>) {
+  return {
+    isConfigured: () => true,
+    queryRecords: async (input: { objectType: number; query?: string }) => {
+      const wanted = /'([^']+)'/.exec(input.query ?? '')?.[1] ?? ''
+      if (input.objectType === HANDSHAKE_OBJECT) return { rows: written.filter((w) => w.nonce === wanted).map((w) => ({ name: w.nonce, createdby: w.by })), isLastPage: true }
+      const person = people[wanted]
+      return { rows: person ? [{ crmuserid: wanted, ...person }] : [], isLastPage: true }
+    },
+  }
+}
+
+async function orgWithUser(email: string, disabled = false) {
+  const [org] = await db.insert(schema.organizations).values({ name: `Embed ${crypto.randomUUID().slice(0, 8)}` }).returning({ id: schema.organizations.id })
+  const [user] = await db.insert(schema.users).values({ organizationId: org.id, email, name: 'שירן', phone: `05${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, disabledAt: disabled ? new Date() : null }).returning({ id: schema.users.id })
+  return { organizationId: org.id, userId: user.id }
+}
+const mail = () => `${crypto.randomUUID().slice(0, 8)}@xtra.test`
+
+beforeEach(() => {
+  cookieJar.clear()
+  vi.stubEnv('FIREBERRY_HANDSHAKE_OBJECT', String(HANDSHAKE_OBJECT))
+})
+afterEach(() => vi.unstubAllEnvs())
+
+describe('signing in because the CRM says who is signed in', () => {
+  it('signs in the person the CRM says wrote the nonce, into a session only the embed surfaces honour', async () => {
+    const email = mail()
+    const { userId, organizationId } = await orgWithUser(email)
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
+    const { nonce, objectType } = await startHandshake()
+    expect(objectType).toBe(HANDSHAKE_OBJECT)
+
+    const result = await finishHandshake(nonce, {}, fakeCrm([{ nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'שירן', username: email.toUpperCase() } }))
+    expect(result).toEqual({ ok: true })
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(true)
+    expect(cookieJar.has(BINDING_COOKIE)).toBe(false)
+    expect(cookieJar.has(SESSION_COOKIE)).toBe(false)
+    expect((await getStaff())?.userId).toBe(userId)
+    // The dashboard does not take the CRM's cookie, even if it is presented under the dashboard's name.
+    expect(await getSession()).toBeNull()
+    cookieJar.set(SESSION_COOKIE, cookieJar.get(EMBED_COOKIE)!)
+    expect(await getSession()).toBeNull()
+  })
+
+  it('refuses a nonce nobody wrote, a claim made from the browser, and a second use', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
+    const people = { [CRM_USER]: { fullname: 'שירן', username: email } }
+
+    const unwritten = await startHandshake()
+    // What the browser says about itself counts for nothing once the CRM can be asked.
+    expect((await finishHandshake(unwritten.nonce, { email, name: 'שירן' }, fakeCrm([], people))).ok).toBe(false)
+    expect(cookieJar.size).toBe(0)
+
+    const used = await startHandshake()
+    const crm = fakeCrm([{ nonce: used.nonce, by: CRM_USER }], people)
+    expect((await finishHandshake(used.nonce, {}, crm)).ok).toBe(true)
+    cookieJar.clear()
+    expect((await finishHandshake(used.nonce, {}, crm)).ok).toBe(false)
+
+    // Someone who read the nonce off the CRM record, in a browser of their own.
+    const stolen = await startHandshake()
+    cookieJar.clear()
+    await startHandshake()
+    expect((await finishHandshake(stolen.nonce, {}, fakeCrm([{ nonce: stolen.nonce, by: CRM_USER }], people))).ok).toBe(false)
+    cookieJar.clear()
+    expect((await finishHandshake('not-a-nonce', {}, crm)).ok).toBe(false)
+    expect(cookieJar.size).toBe(0)
+  })
+
+  it('refuses an expired nonce and a disabled account', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email, true)).organizationId)
+    const people = { [CRM_USER]: { fullname: 'שירן', username: email } }
+    const fresh = await startHandshake()
+    const blocked = await finishHandshake(fresh.nonce, {}, fakeCrm([{ nonce: fresh.nonce, by: CRM_USER }], people))
+    expect(blocked.ok).toBe(false)
+
+    cookieJar.clear()
+    const old = await startHandshake()
+    await db.update(schema.embedHandshakes).set({ expiresAt: new Date(Date.now() - 1000) })
+    expect((await finishHandshake(old.nonce, {}, fakeCrm([{ nonce: old.nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'x', username: mail() } }))).ok).toBe(false)
+    expect(cookieJar.size).toBe(0)
+  })
+
+  it('gives a CRM person with no account a plain one that cannot log in to the dashboard', async () => {
+    const { organizationId } = await orgWithUser(mail())
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
+    const email = mail()
+    const by = `BBBBBBBB-${crypto.randomUUID().slice(9).toUpperCase()}`
+    const { nonce } = await startHandshake()
+    expect((await finishHandshake(nonce, {}, fakeCrm([{ nonce, by }], { [by]: { fullname: 'בר שמיר', username: email } }))).ok).toBe(true)
+    const [made] = await db.select().from(schema.users).where(eq(schema.users.email, email))
+    expect(made).toMatchObject({ organizationId, name: 'בר שמיר', isAdmin: false, phone: `fireberry:${by}` })
+    expect((await getStaff())?.userId).toBe(made.id)
+  })
+})
+
+describe('whose accounts the CRM may open', () => {
+  it('never opens an account of another organisation, and opens nothing when its own organisation is unknown', async () => {
+    const email = mail()
+    await orgWithUser(email)
+    const people = { [CRM_USER]: { fullname: 'מישהו', username: email } }
+
+    // Several organisations and none named: fail closed.
+    const unknown = await startHandshake()
+    expect((await finishHandshake(unknown.nonce, {}, fakeCrm([{ nonce: unknown.nonce, by: CRM_USER }], people))).ok).toBe(false)
+
+    // The CRM belongs to a different organisation than the account with that email.
+    cookieJar.clear()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(mail())).organizationId)
+    const foreign = await startHandshake()
+    expect((await finishHandshake(foreign.nonce, {}, fakeCrm([{ nonce: foreign.nonce, by: CRM_USER }], people))).ok).toBe(false)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+  })
+})
+
+describe('who may frame the embed pages', () => {
+  it('reads origins, and nothing else, from the setting', () => {
+    expect(embedAncestors('https://apps.example.com/x, http://localhost:4600  nonsense')).toEqual(['https://apps.example.com', 'http://localhost:4600'])
+    expect(embedAncestors('')).toEqual([])
+    expect(embedAncestors(undefined)).toEqual([])
+  })
+})
+
+describe('the supplier behind a CRM supplier card', () => {
+  it('is brought over from the CRM once, from what the CRM says and not what the browser says', async () => {
+    const { ensureSupplier, supplierByRecord } = await import('../supplier')
+    const { organizationId, userId } = await orgWithUser(mail())
+    const session = { userId, organizationId, email: 'x@xtra.test', name: 'שירן', isAdmin: false }
+    const ref = `CCCCCCCC-${crypto.randomUUID().slice(9).toUpperCase()}`
+    let reads = 0
+    const crm = { isConfigured: () => true, getRecord: async () => (reads++, { name: 'מלון נוף', pcfsystemfield100: 'אבי', pcfsystemfield104: '052-7654321', pcfsystemfield125: 'avi@hotel.test' }) }
+
+    const first = await ensureSupplier(session, ref, { name: 'שם שהדפדפן המציא' }, crm)
+    const second = await ensureSupplier(session, ref, {}, crm)
+    expect(first).toEqual(second)
+    expect(reads).toBe(1)
+    expect(await supplierByRecord(session, ref)).toMatchObject({ name: 'מלון נוף', contactName: 'אבי', contactEmail: 'avi@hotel.test' })
+    // Another organisation does not see it.
+    const other = await orgWithUser(mail())
+    expect(await supplierByRecord({ ...session, organizationId: other.organizationId }, ref)).toBeNull()
+    expect((await ensureSupplier(session, `DDDDDDDD-${crypto.randomUUID().slice(9).toUpperCase()}`, {}, { isConfigured: () => true, getRecord: async () => null })).ok).toBe(false)
+  })
+})

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>הדמיה מקומית של Fireberry</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body { font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #f3f5f8; color: #1f2a37; display: flex; flex-direction: column; }
+      .demo-flag { background: #fff4d6; color: #6b4e00; font-size: 13px; padding: 6px 16px; text-align: center; border-bottom: 1px solid #f0dc9c; }
+      .top { background: #1b2a4a; color: #fff; height: 52px; display: flex; align-items: center; gap: 16px; padding: 0 16px; flex: none; }
+      .top strong { font-size: 16px; letter-spacing: .3px; }
+      .top .who { margin-inline-start: auto; font-size: 13px; opacity: .85; }
+      .body { flex: 1; display: flex; min-height: 0; }
+      nav { width: 190px; background: #fff; border-inline-end: 1px solid #dfe4ea; padding: 12px 8px; flex: none; }
+      nav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #334155; text-decoration: none; font-size: 14px; }
+      nav a:hover { background: #f1f5f9; }
+      nav a[aria-current="page"] { background: #e8eefc; color: #1d4ed8; font-weight: 600; }
+      nav .ours::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #f7414b; margin-inline-end: 8px; }
+      main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16px; gap: 12px; }
+      .record { display: grid; grid-template-columns: 300px 1fr; gap: 12px; flex: 1; min-height: 0; }
+      .card { background: #fff; border: 1px solid #dfe4ea; border-radius: 10px; }
+      .fields { padding: 16px; font-size: 14px; }
+      .fields h1 { font-size: 18px; margin: 0 0 12px; }
+      .fields dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; }
+      .fields dt { color: #64748b; }
+      .fields dd { margin: 0; }
+      .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+      .panel header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #dfe4ea; font-size: 14px; font-weight: 600; }
+      .panel header i { width: 10px; height: 10px; border-radius: 3px; background: #f7414b; }
+      #root { flex: 1; min-height: 0; }
+      #root iframe { display: block; width: 100%; height: 100%; border: 0; }
+      .xs-note { padding: 24px; text-align: center; font-size: 14px; color: #5b6470; }
+      .area { flex: 1; min-height: 0; overflow: hidden; }
+      @media (max-width: 800px) { nav { display: none; } .record { grid-template-columns: 1fr; } .fields { display: none; } }
+    </style>
+  </head>
+  <body>
+    <div class="demo-flag">הדמיה מקומית: כך XTRA Sign ייראה בתוך Fireberry. המסגרת האפורה מסביב היא ציור של Fireberry, לא המערכת האמיתית.</div>
+    <div class="top"><strong>fireberry</strong><span class="who">שירן (עובדת תפעול)</span></div>
+    <div class="body">
+      <nav aria-label="תפריט Fireberry">
+        <a href="#">לקוחות</a>
+        <a href="?view=quote" id="nav-quote">הצעות מחיר</a>
+        <a href="?view=supplier" id="nav-supplier">ספקים</a>
+        <a href="?view=area" id="nav-area" class="ours">XTRA Sign</a>
+      </nav>
+      <main id="main"></main>
+    </div>
+    <script type="module" src="/src/demo.js"></script>
+  </body>
+</html>

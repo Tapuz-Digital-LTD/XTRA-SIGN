@@ -13,6 +13,19 @@ export const SESSION_COOKIE =
   process.env.NODE_ENV === 'production' ? '__Host-xtra_sign_session' : 'xtra_sign_session'
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000
 
+/**
+ * The session of someone working inside the CRM's frame.
+ *
+ * The ordinary cookie is SameSite=Lax and so never travels inside another
+ * site's frame. This one is SameSite=None and Partitioned: the browser keeps
+ * it in a jar keyed by the top-level site, so it exists only while the page
+ * around us is the CRM, and no other site can make a request that carries it.
+ * It is honoured only by the surfaces that ask for it (`getStaff`), never by
+ * the dashboard.
+ */
+export const EMBED_COOKIE = process.env.NODE_ENV === 'production' ? '__Host-xtra_sign_embed' : 'xtra_sign_embed'
+const EMBED_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
 export type StaffSession = {
   userId: string
   organizationId: string
@@ -31,22 +44,26 @@ export type StaffSession = {
  * cannot ride it (which is what makes the mutating routes CSRF-safe), and
  * Secure outside development.
  */
-export async function createSession(userId: string): Promise<void> {
+export async function createSession(userId: string, kind: 'web' | 'embed' = 'web'): Promise<void> {
   const db = getDb()
   const token = generateToken()
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
+  const embed = kind === 'embed'
+  const expiresAt = new Date(Date.now() + (embed ? EMBED_TTL_MS : SESSION_TTL_MS))
 
   await db.insert(schema.userSessions).values({
     userId,
     sessionHash: hashToken(token),
+    kind,
     expiresAt,
   })
 
   const store = await cookies()
-  store.set(SESSION_COOKIE, token, {
+  store.set(embed ? EMBED_COOKIE : SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    // SameSite=None is only accepted with Secure; browsers treat localhost as secure.
+    secure: embed || process.env.NODE_ENV === 'production',
+    sameSite: embed ? 'none' : 'lax',
+    ...(embed ? { partitioned: true } : {}),
     path: '/',
     expires: expiresAt,
   })
@@ -59,8 +76,26 @@ export async function createSession(userId: string): Promise<void> {
  * an expired row must never be returned at all.
  */
 export async function getSession(): Promise<StaffSession | null> {
+  return sessionFrom(SESSION_COOKIE, 'web')
+}
+
+/**
+ * The dashboard session, or the one opened from inside the CRM. Only the
+ * surfaces the CRM panel uses call this; everything else keeps `getSession`.
+ */
+export async function getStaff(): Promise<StaffSession | null> {
+  return (await getSession()) ?? (await sessionFrom(EMBED_COOKIE, 'embed'))
+}
+
+export async function requireStaff(): Promise<StaffSession> {
+  const session = await getStaff()
+  if (!session) throw new UnauthorizedError()
+  return session
+}
+
+async function sessionFrom(cookie: string, kind: 'web' | 'embed'): Promise<StaffSession | null> {
   const store = await cookies()
-  const token = store.get(SESSION_COOKIE)?.value
+  const token = store.get(cookie)?.value
   if (!token) return null
 
   const db = getDb()
@@ -79,6 +114,8 @@ export async function getSession(): Promise<StaffSession | null> {
     .where(
       and(
         eq(schema.userSessions.sessionHash, hashToken(token)),
+        // A cookie only opens the kind of session it was issued for.
+        eq(schema.userSessions.kind, kind),
         gt(schema.userSessions.expiresAt, new Date()),
         // A disabled account stops working on the next request, not when its
         // session happens to expire. Disabling deletes existing sessions too;

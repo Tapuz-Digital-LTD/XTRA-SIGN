@@ -15,6 +15,7 @@ const TABS = [
   { href: '/settings/users', label: 'משתמשים' },
   { href: '/settings/notifications', label: 'התראות' },
   { href: '/settings/emails', label: 'תבניות מייל' },
+  { href: '/settings/ops-form', label: 'טופס תפעול' },
   { href: '/settings/security', label: 'אבטחה' },
 ]
 

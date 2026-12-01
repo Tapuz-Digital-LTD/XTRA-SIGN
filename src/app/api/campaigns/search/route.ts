@@ -24,6 +24,8 @@ export async function GET(request: Request) {
         and(
           eq(schema.groups.organizationId, session.organizationId),
           isNull(schema.groups.deletedAt),
+          // Direct signing is offered here under its own name; any other internal context is not a campaign.
+          or(isNull(schema.groups.systemKey), eq(schema.groups.systemKey, DIRECT_SIGNING_KEY)),
           session.isAdmin ? undefined : isNull(schema.groups.archivedAt),
           like ? or(ilike(schema.groups.name, like), sql`${schema.groups.systemKey} = ${DIRECT_SIGNING_KEY} and ${'חתימה ישירה'} ilike ${like}`) : undefined,
         ),
