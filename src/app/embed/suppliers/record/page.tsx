@@ -1,5 +1,5 @@
 import { EmbedSupplier } from '@/components/embed/EmbedSupplier'
-import { embedAncestors } from '@/lib/embed'
+import { embedDemoOrigins, embedPanels } from '@/lib/embed'
 import { getStaff } from '@/server/auth/session'
 import { listDocuments } from '@/server/documents/queries'
 import { supplierByRecord } from '@/server/embed/supplier'
@@ -25,7 +25,7 @@ export default async function EmbedSupplierRecordPage({ searchParams }: { search
       : [null, []]
   return (
     <EmbedSupplier
-      frame={{ signedIn: Boolean(session), origins: embedAncestors(), retried: params.connected === '1', publicUrl: publicBaseUrl() }}
+      frame={{ signedIn: Boolean(session), origins: embedDemoOrigins(), panels: embedPanels(), retried: params.connected === '1', publicUrl: publicBaseUrl() }}
       recordRef={ref}
       supplier={supplier}
       templates={templates}

@@ -23,6 +23,30 @@ export function embedAncestors(value = process.env.SIGN_EMBED_ANCESTORS): string
   ]
 }
 
+/**
+ * Whether a message really comes from our own CRM panel.
+ *
+ * The CRM serves every component of an app from an origin of its own,
+ * `https://<version>-<component id>.apps.fireberry.com`, and the frame-ancestors
+ * rule can only say `*.apps.fireberry.com`, which every other developer's app
+ * also matches. So the framing rule is not the gate: a framed page stays inert
+ * until a message arrives from an origin that is exactly one of ours, and those
+ * are named here by component id (`SIGN_EMBED_PANELS`), never by wildcard.
+ * Plain origins (a local demo) are matched exactly.
+ */
+export function embedPanels(value = process.env.SIGN_EMBED_PANELS): string[] {
+  return (value ?? '').split(/[\s,]+/).filter((id) => /^[0-9a-f-]{36}$/.test(id))
+}
+
+/** Exact origins whose messages are answered: only a local demo's. In production the panel is known by component id alone. */
+export const embedDemoOrigins = (): string[] => (process.env.NODE_ENV === 'production' ? [] : embedAncestors())
+
+export function isPanelOrigin(origin: string, exact: string[], panels: string[]): boolean {
+  if (exact.includes(origin) && !origin.includes('*')) return true
+  const match = /^https:\/\/\d+-([0-9a-f-]{36})\.apps\.fireberry\.com$/.exec(origin)
+  return Boolean(match && panels.includes(match[1]))
+}
+
 /** What the panel and our framed page say to each other. One vocabulary, both sides. */
 export const EMBED_MESSAGES = {
   /** frame → panel: "I am loaded, tell me where I am". */

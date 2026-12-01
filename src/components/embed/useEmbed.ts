@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { EMBED_MESSAGES, type EmbedContext } from '@/lib/embed'
+import { EMBED_MESSAGES, isPanelOrigin, type EmbedContext } from '@/lib/embed'
 
 /**
  * The framed page's side of the conversation with our CRM panel.
@@ -20,7 +20,7 @@ export type EmbedState =
 const NO_PANEL = 'העמוד הזה נפתח מתוך Fireberry.'
 const BLOCKED = 'הדפדפן חוסם את החיבור בתוך Fireberry (עוגיות צד שלישי). פנו למנהל המערכת כדי להתיר אותן.'
 
-export function useEmbed({ signedIn, origins, retried }: { signedIn: boolean; origins: string[]; /** We already signed in once on this load and the cookie did not come back. */ retried: boolean }): EmbedState {
+export function useEmbed({ signedIn, origins, panels, retried }: { signedIn: boolean; origins: string[]; /** Our CRM components, by id. */ panels: string[]; /** We already signed in once on this load and the cookie did not come back. */ retried: boolean }): EmbedState {
   const [state, setState] = useState<EmbedState>(!signedIn && retried ? { status: 'failed', message: BLOCKED } : { status: 'waiting' })
   const nonce = useRef<string | null>(null)
   const context = useRef<EmbedContext | null>(null)
@@ -31,7 +31,7 @@ export function useEmbed({ signedIn, origins, retried }: { signedIn: boolean; or
     const fail = (message = 'לא הצלחנו להתחבר. רעננו את העמוד ונסו שוב.') => setState({ status: 'failed', message })
 
     async function onMessage(event: MessageEvent) {
-      if (event.source !== window.parent || !origins.includes(event.origin)) return
+      if (event.source !== window.parent || !isPanelOrigin(event.origin, origins, panels)) return
       const data = event.data as { type?: string; context?: EmbedContext; ok?: boolean } | null
       if (data?.type === EMBED_MESSAGES.context && data.context && !context.current) {
         context.current = data.context
@@ -72,7 +72,7 @@ export function useEmbed({ signedIn, origins, retried }: { signedIn: boolean; or
       window.removeEventListener('message', onMessage)
       window.clearTimeout(timer)
     }
-  }, [signedIn, origins, retried])
+  }, [signedIn, origins, panels, retried])
 
   return state
 }

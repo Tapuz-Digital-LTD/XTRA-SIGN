@@ -1,5 +1,5 @@
 import { EmbedOps } from '@/components/embed/EmbedOps'
-import { embedAncestors } from '@/lib/embed'
+import { embedDemoOrigins, embedPanels } from '@/lib/embed'
 import { getStaff } from '@/server/auth/session'
 import { publicBaseUrl } from '@/server/http/public-url'
 import { cleanRef, getOpsConfig, listOpsForms } from '@/server/ops-forms/ops-forms'
@@ -12,5 +12,5 @@ export default async function EmbedOpsRecordPage({ searchParams }: { searchParam
   const session = await getStaff()
   const ref = cleanRef(params.ref)
   const data = session && ref ? { ...(await listOpsForms(session, 'all', ref)), config: await getOpsConfig(session.organizationId) } : null
-  return <EmbedOps frame={{ signedIn: Boolean(session), origins: embedAncestors(), retried: params.connected === '1', publicUrl: publicBaseUrl() }} data={data} filter="all" recordRef={ref} />
+  return <EmbedOps frame={{ signedIn: Boolean(session), origins: embedDemoOrigins(), panels: embedPanels(), retried: params.connected === '1', publicUrl: publicBaseUrl() }} data={data} filter="all" recordRef={ref} />
 }
