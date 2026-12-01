@@ -17,7 +17,7 @@ export function EmbedOps({
   recordRef,
   openId,
 }: {
-  frame: { signedIn: boolean; origins: string[]; retried: boolean; publicUrl: string }
+  frame: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; publicUrl: string }
   /** Null until someone is signed in, and, for a record, until the panel has said which record. */
   data: { rows: OpsFormRow[]; counts: Record<OpsFilter, number>; config: OpsFormConfig } | null
   filter: OpsFilter

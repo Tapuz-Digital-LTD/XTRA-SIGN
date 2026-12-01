@@ -14,8 +14,8 @@ import { useEmbed } from './useEmbed'
  * renders that record's page. (An id only. What the record knows about the
  * customer never travels in the address.)
  */
-export function EmbedFrame({ signedIn, origins, retried, needsRecord, children }: { signedIn: boolean; origins: string[]; retried: boolean; needsRecord?: boolean; publicUrl?: string; children: (context: EmbedContext) => ReactNode }) {
-  const state = useEmbed({ signedIn, origins, retried })
+export function EmbedFrame({ signedIn, origins, panels, retried, needsRecord, children }: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; needsRecord?: boolean; publicUrl?: string; children: (context: EmbedContext) => ReactNode }) {
+  const state = useEmbed({ signedIn, origins, panels, retried })
   const router = useRouter()
   const recordId = state.status === 'ready' ? state.context.recordId : null
 

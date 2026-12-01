@@ -1,20 +1,20 @@
 app:
-  id: 5c9fa913-38be-4482-93f8-5658ea80be5c
+  id: 5873d19b-58e0-4a5a-a5f8-f0df4e05feb5
   name: xtra-sign
   description: XTRA Sign בתוך Fireberry - טפסי תפעול ללקוחות והסכמים לחתימת ספקים
 components:
   - type: record
     title: ops-form
-    id: 38dd93df-97fb-4d50-a138-e071425c9d80
+    id: e1bcd966-09b8-4011-9dd2-e1d09e47b593
     path: panel/dist
     settings:
-      iconName: task
-      iconColor: "#f7414b"
       objectType: 13
       height: XL
+      iconName: task
+      iconColor: '#f7414b'
   - type: record
     title: supplier-agreement
-    id: f63f7f59-3eca-4dd5-8af0-ed1855a62e84
+    id: d899dabd-9019-4c58-aafe-240e4d405b29
     path: panel/dist
     settings:
       iconName: task
@@ -23,7 +23,7 @@ components:
       height: XL
   - type: global-menu
     title: xtra-sign-area
-    id: b0111fb8-8dd3-4857-b024-05f35751ec4a
+    id: 2ec7d48d-b469-4eaf-8612-f66e3d6f744b
     path: panel/dist
     settings:
       displayName: XTRA Sign

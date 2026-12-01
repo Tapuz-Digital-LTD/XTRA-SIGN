@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { embedAncestors } from '@/lib/embed'
+import { embedAncestors, embedPanels, isPanelOrigin } from '@/lib/embed'
 import { EMBED_COOKIE, SESSION_COOKIE, getSession, getStaff } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
 import { BINDING_COOKIE, finishHandshake, startHandshake } from '../handshake'
@@ -163,5 +163,20 @@ describe('the supplier behind a CRM supplier card', () => {
     const other = await orgWithUser(mail())
     expect(await supplierByRecord({ ...session, organizationId: other.organizationId }, ref)).toBeNull()
     expect((await ensureSupplier(session, `DDDDDDDD-${crypto.randomUUID().slice(9).toUpperCase()}`, {}, { isConfigured: () => true, getRecord: async () => null })).ok).toBe(false)
+  })
+
+  it('answers only our own CRM components, whatever else the CRM hosts beside them', () => {
+    const id = 'e1bcd966-09b8-4011-9dd2-e1d09e47b593'
+    const panels = embedPanels(`${id}, nonsense`)
+    const exact = embedAncestors('https://app.fireberry.com https://*.apps.fireberry.com http://localhost:4600')
+    expect(panels).toEqual([id])
+    expect(isPanelOrigin(`https://1-${id}.apps.fireberry.com`, exact, panels)).toBe(true)
+    expect(isPanelOrigin(`https://27-${id}.apps.fireberry.com`, exact, panels)).toBe(true)
+    expect(isPanelOrigin('http://localhost:4600', exact, panels)).toBe(true)
+    // Another developer's app on the same CRM, the CRM's own page, and look-alikes.
+    expect(isPanelOrigin('https://1-aaaaaaaa-09b8-4011-9dd2-e1d09e47b593.apps.fireberry.com', exact, panels)).toBe(false)
+    expect(isPanelOrigin('https://app.fireberry.com', [], panels)).toBe(false)
+    expect(isPanelOrigin('https://*.apps.fireberry.com', exact, panels)).toBe(false)
+    expect(isPanelOrigin(`https://1-${id}.apps.fireberry.com.evil.test`, exact, panels)).toBe(false)
   })
 })

@@ -22,7 +22,7 @@ type Props = { recordRef: string | null; supplier: Supplier | null; templates: {
 
 const CHANNELS: Channel[] = ['sms', 'email', 'whatsapp']
 
-export function EmbedSupplier({ frame, ...props }: Props & { frame: { signedIn: boolean; origins: string[]; retried: boolean; publicUrl: string } }) {
+export function EmbedSupplier({ frame, ...props }: Props & { frame: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; publicUrl: string } }) {
   return (
     <EmbedFrame {...frame} needsRecord={!props.recordRef}>
       {(context) => (props.recordRef ? <SupplierPanel {...props} recordRef={props.recordRef} context={context} /> : null)}
