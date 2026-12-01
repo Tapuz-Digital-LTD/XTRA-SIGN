@@ -47,7 +47,8 @@ afterEach(() => vi.unstubAllEnvs())
 describe('signing in because the CRM says who is signed in', () => {
   it('signs in the person the CRM says wrote the nonce, into a session only the embed surfaces honour', async () => {
     const email = mail()
-    const { userId } = await orgWithUser(email)
+    const { userId, organizationId } = await orgWithUser(email)
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
     const { nonce, objectType } = await startHandshake()
     expect(objectType).toBe(HANDSHAKE_OBJECT)
 
@@ -65,7 +66,7 @@ describe('signing in because the CRM says who is signed in', () => {
 
   it('refuses a nonce nobody wrote, a claim made from the browser, and a second use', async () => {
     const email = mail()
-    await orgWithUser(email)
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
     const people = { [CRM_USER]: { fullname: 'שירן', username: email } }
 
     const unwritten = await startHandshake()
@@ -91,7 +92,7 @@ describe('signing in because the CRM says who is signed in', () => {
 
   it('refuses an expired nonce and a disabled account', async () => {
     const email = mail()
-    await orgWithUser(email, true)
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email, true)).organizationId)
     const people = { [CRM_USER]: { fullname: 'שירן', username: email } }
     const fresh = await startHandshake()
     const blocked = await finishHandshake(fresh.nonce, {}, fakeCrm([{ nonce: fresh.nonce, by: CRM_USER }], people))
@@ -114,6 +115,25 @@ describe('signing in because the CRM says who is signed in', () => {
     const [made] = await db.select().from(schema.users).where(eq(schema.users.email, email))
     expect(made).toMatchObject({ organizationId, name: 'בר שמיר', isAdmin: false, phone: `fireberry:${by}` })
     expect((await getStaff())?.userId).toBe(made.id)
+  })
+})
+
+describe('whose accounts the CRM may open', () => {
+  it('never opens an account of another organisation, and opens nothing when its own organisation is unknown', async () => {
+    const email = mail()
+    await orgWithUser(email)
+    const people = { [CRM_USER]: { fullname: 'מישהו', username: email } }
+
+    // Several organisations and none named: fail closed.
+    const unknown = await startHandshake()
+    expect((await finishHandshake(unknown.nonce, {}, fakeCrm([{ nonce: unknown.nonce, by: CRM_USER }], people))).ok).toBe(false)
+
+    // The CRM belongs to a different organisation than the account with that email.
+    cookieJar.clear()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(mail())).organizationId)
+    const foreign = await startHandshake()
+    expect((await finishHandshake(foreign.nonce, {}, fakeCrm([{ nonce: foreign.nonce, by: CRM_USER }], people))).ok).toBe(false)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
   })
 })
 

@@ -55,10 +55,11 @@ async function whoWrote(crm: Crm, objectType: number, nonce: string): Promise<Cr
     const proof = await crm.queryRecords({ objectType, fields: ['name', 'createdby'], pageNumber: 1, pageSize: 2, query: `(name = '${nonce}')` })
     const createdBy = proof.rows.find((row) => row.name === nonce)?.createdby
     if (typeof createdBy !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(createdBy)) continue
-    const people = await crm.queryRecords({ objectType: CRM_USER_OBJECT, fields: ['crmuserid', 'fullname', 'emailaddress1', 'username'], pageNumber: 1, pageSize: 1, query: `(crmuserid = '${createdBy}')` })
+    const people = await crm.queryRecords({ objectType: CRM_USER_OBJECT, fields: ['crmuserid', 'fullname', 'username'], pageNumber: 1, pageSize: 1, query: `(crmuserid = '${createdBy}')` })
     const person = people.rows[0]
     if (!person) return null
-    const email = [person.username, person.emailaddress1].find((value): value is string => typeof value === 'string' && value.includes('@'))
+    // The CRM login name only: it is the identity the CRM itself checked. The contact email on a user's card is a field they may edit, and must not be able to point at someone else's account here.
+    const email = typeof person.username === 'string' && person.username.includes('@') ? person.username : undefined
     return { id: createdBy.toUpperCase(), name: String(person.fullname ?? '').trim() || 'משתמש Fireberry', email: email?.trim().toLowerCase() ?? null }
   }
   return null
@@ -79,11 +80,12 @@ async function crmOrganization(): Promise<string | null> {
 async function accountFor(person: CrmPerson): Promise<{ id: string } | 'disabled' | null> {
   const db = getDb()
   const email = person.email ?? `fireberry-${person.id.toLowerCase()}@crm.invalid`
+  // The CRM vouches for people of its own organisation only. Not knowing which organisation that is means nobody gets in.
   const organizationId = await crmOrganization()
-  const [existing] = await db.select({ id: schema.users.id, organizationId: schema.users.organizationId, disabledAt: schema.users.disabledAt }).from(schema.users).where(eq(schema.users.email, email)).limit(1)
-  // The CRM vouches for people of its own organisation only.
-  if (existing) return organizationId && existing.organizationId !== organizationId ? null : existing.disabledAt ? 'disabled' : { id: existing.id }
   if (!organizationId) return null
+  const mine = and(eq(schema.users.email, email), eq(schema.users.organizationId, organizationId))
+  const [existing] = await db.select({ id: schema.users.id, disabledAt: schema.users.disabledAt }).from(schema.users).where(mine).limit(1)
+  if (existing) return existing.disabledAt ? 'disabled' : { id: existing.id }
   const [made] = await db
     .insert(schema.users)
     .values({ organizationId, email, name: person.name, phone: `fireberry:${person.id}` })
@@ -91,7 +93,7 @@ async function accountFor(person: CrmPerson): Promise<{ id: string } | 'disabled
     .returning({ id: schema.users.id })
   if (made) return made
   // Two panels of the same person opening at once: the other one made the account.
-  const [again] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).limit(1)
+  const [again] = await db.select({ id: schema.users.id }).from(schema.users).where(mine).limit(1)
   return again ?? null
 }
 
