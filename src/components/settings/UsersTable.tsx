@@ -191,7 +191,7 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                 <p className="font-semibold">למחוק את {user.name}?</p>
                 <p className="mt-1 text-muted">
                   המשתמש יוסר מהרשימה ולא יוכל להיכנס. בהיסטוריה (מי שלח, מי טיפל) השם שלו יישאר. אפשר להוסיף אותו שוב בהמשך עם אותו מייל ונייד.
-                  {user.phone.startsWith('fireberry:') ? ' שימו לב: מי שנכנס דרך Fireberry יקבל משתמש חדש בפעם הבאה שיפתח שם את XTRA Sign. כדי לחסום אותו, השביתו במקום למחוק.' : ''}
+                  {' גם הכניסה דרך Fireberry תיחסם עד שיוסיפו אותו מחדש כאן.'}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button

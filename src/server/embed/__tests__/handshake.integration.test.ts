@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { embedAncestors, embedPanels, isPanelOrigin } from '@/lib/embed'
 import { EMBED_COOKIE, SESSION_COOKIE, getSession, getStaff } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
+import { createUser, deleteUser } from '@/server/users/users'
 import { BINDING_COOKIE, finishHandshake, startHandshake } from '../handshake'
 
 const cookieJar = new Map<string, string>()
@@ -148,6 +149,32 @@ describe('more than one panel, and records that were tampered with', () => {
     const result = await finishHandshake(nonce, {}, fakeCrm([], {}))
     expect(result.ok).toBe(false)
     expect(result.ok ? '' : result.message).toMatch(/עוגיות/)
+  })
+})
+
+describe('a person an admin deleted', () => {
+  it('is not brought back by the CRM, until an admin adds them again', async () => {
+    const adminEmail = mail()
+    const { organizationId, userId } = await orgWithUser(adminEmail)
+    await db.update(schema.users).set({ isAdmin: true }).where(eq(schema.users.id, userId))
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
+    const admin = { userId, organizationId, email: adminEmail, name: 'מנהל', isAdmin: true }
+    const email = mail()
+    const phone = `05${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`
+    // The welcome email is not sent here (log-only), which createUser reports; the account exists either way.
+    await createUser({ session: admin, email, name: 'עוזבת', phone, role: 'user' })
+    const [gone] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email))
+    expect(await deleteUser({ session: admin, userId: gone.id })).toEqual({ ok: true })
+
+    const people = { [CRM_USER]: { fullname: 'עוזבת', username: email } }
+    const first = await startHandshake()
+    const refused = await finishHandshake(first.nonce, {}, fakeCrm([{ nonce: first.nonce, by: CRM_USER }], people))
+    expect(refused.ok ? '' : refused.message).toMatch(/נמחק/)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+
+    await createUser({ session: admin, email, name: 'חזרה', phone, role: 'user' })
+    const second = await startHandshake()
+    expect(await finishHandshake(second.nonce, {}, fakeCrm([{ nonce: second.nonce, by: CRM_USER }], people))).toEqual({ ok: true })
   })
 })
 

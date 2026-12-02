@@ -5,6 +5,7 @@ import { generateToken, hashToken } from '@/server/auth/tokens'
 import { FireberryProvider } from '@/server/crm/fireberry'
 import { getDb, schema } from '@/server/db'
 import { log } from '@/server/log'
+import { wasDeleted } from '@/server/users/users'
 
 /**
  * Signing someone in because they are signed in to the CRM.
@@ -79,7 +80,8 @@ async function whoWrote(crm: Crm, objectType: number, nonce: string): Promise<Cr
     if (typeof createdBy !== 'string' || !GUID.test(createdBy)) continue
     const recordId = row?.[`customobject${objectType}id`]
     if (typeof recordId === 'string' && crm.deleteRecord) await crm.deleteRecord(objectType, recordId).catch((error) => log.warn('embed handshake: proof not deleted', { error: String(error) }))
-    if (typeof row?.modifiedby === 'string' && row.modifiedby.toUpperCase() !== createdBy.toUpperCase()) {
+    // Fail closed: a proof that does not say who last touched it, or was touched by someone else, proves nothing.
+    if (typeof row?.modifiedby !== 'string' || row.modifiedby.toUpperCase() !== createdBy.toUpperCase()) {
       why = 'edited'
       break
     }
@@ -106,7 +108,7 @@ async function crmOrganization(): Promise<string | null> {
  * one, otherwise a new plain one. A new account has no phone to log in with,
  * so it opens nothing but the CRM panel until an admin gives it one.
  */
-async function accountFor(person: CrmPerson): Promise<{ id: string } | 'disabled' | null> {
+async function accountFor(person: CrmPerson): Promise<{ id: string } | 'disabled' | 'deleted' | null> {
   const db = getDb()
   const email = person.email ?? `fireberry-${person.id.toLowerCase()}@crm.invalid`
   // The CRM vouches for people of its own organisation only. Not knowing which organisation that is means nobody gets in.
@@ -115,6 +117,8 @@ async function accountFor(person: CrmPerson): Promise<{ id: string } | 'disabled
   const mine = and(eq(schema.users.email, email), eq(schema.users.organizationId, organizationId))
   const [existing] = await db.select({ id: schema.users.id, disabledAt: schema.users.disabledAt }).from(schema.users).where(mine).limit(1)
   if (existing) return existing.disabledAt ? 'disabled' : { id: existing.id }
+  // An admin deleted this person: the CRM does not bring them back. Adding them again in XTRA Sign does.
+  if (await wasDeleted(organizationId, email)) return 'deleted'
   const [made] = await db
     .insert(schema.users)
     .values({ organizationId, email, name: person.name, phone: `fireberry:${person.id}` })
@@ -168,6 +172,7 @@ export async function finishHandshake(nonce: unknown, claimed: { name?: unknown;
 
   const account = await accountFor(person)
   if (account === 'disabled') return { ok: false, message: 'המשתמש שלכם ב-XTRA Sign מושבת. פנו למנהל המערכת.' }
+  if (account === 'deleted') return { ok: false, message: 'המשתמש שלכם נמחק מ-XTRA Sign. פנו למנהל המערכת כדי להוסיף אותו מחדש.' }
   if (!account) return refuse('no_account', { crmUser: person.id })
   await createSession(account.id, 'embed')
   return { ok: true }

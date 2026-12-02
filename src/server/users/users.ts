@@ -1,7 +1,8 @@
-import { and, eq, ne, or, desc, notLike } from 'drizzle-orm'
+import { and, eq, ne, or, desc, like, notLike } from 'drizzle-orm'
 import { AUDIT_EVENTS } from './admin-audit'
 import { normalizeIsraeliPhone, UNSUPPORTED_PHONE_MESSAGE } from '@/lib/phone'
 import type { StaffSession } from '@/server/auth/session'
+import { hashToken } from '@/server/auth/tokens'
 import { getDb, schema } from '@/server/db'
 import { consume } from '@/server/http/rate-limit'
 import { log } from '@/server/log'
@@ -250,6 +251,22 @@ export async function updateUser(input: {
  */
 export const DELETED_DOMAIN = 'deleted.invalid'
 
+/**
+ * The placeholder keeps a one-way fingerprint of the email it replaced, so
+ * signing in through the CRM can tell "deleted by an admin" from "never had
+ * an account" without keeping the address itself.
+ */
+const emailKey = (email: string) => hashToken(email.trim().toLowerCase()).slice(0, 16)
+
+export async function wasDeleted(organizationId: string, email: string): Promise<boolean> {
+  const [row] = await getDb()
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.organizationId, organizationId), like(schema.users.email, `deleted+%.${emailKey(email)}@${DELETED_DOMAIN}`)))
+    .limit(1)
+  return Boolean(row)
+}
+
 export async function deleteUser(input: { session: StaffSession; userId: string; ip?: string | null }): Promise<{ ok: true } | { ok: false; message: string }> {
   requireAdmin(input.session)
   if (input.userId === input.session.userId) return { ok: false, message: 'לא ניתן למחוק את המשתמש שלך.' }
@@ -266,7 +283,7 @@ export async function deleteUser(input: { session: StaffSession; userId: string;
 
   await db
     .update(schema.users)
-    .set({ email: `deleted+${target.id}@${DELETED_DOMAIN}`, phone: `deleted:${target.id}`, disabledAt: target.disabledAt ?? new Date() })
+    .set({ email: `deleted+${target.id}.${emailKey(target.email)}@${DELETED_DOMAIN}`, phone: `deleted:${target.id}`, disabledAt: target.disabledAt ?? new Date() })
     .where(eq(schema.users.id, target.id))
   await db.delete(schema.userSessions).where(eq(schema.userSessions.userId, target.id))
 

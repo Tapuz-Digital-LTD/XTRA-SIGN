@@ -141,6 +141,24 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        /**
+         * Images that leave in emails. A mail client shows them inside its own
+         * page, which is another origin; same-origin CORP made the browser
+         * refuse them, and the email arrived with a broken logo. Only these
+         * public, static images are released.
+         */
+        source: '/xtra-logo.png',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
+        source: '/tourism-2026/:path*',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
+        source: '/api/public/share-image/:path*',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
         // The embed loader is fetched by <script> tags on other origins;
         // same-origin CORP would block every one of them.
         source: '/embed.js',
