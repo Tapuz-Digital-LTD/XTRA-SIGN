@@ -4,9 +4,12 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useDeferredValue, useState } from 'react'
 import { FILTER_LABELS, type OpsFilter } from '@/lib/ops-form'
-import type { OpsFormConfig, OpsFormRow, OpsSendResult } from '@/server/ops-forms/ops-forms'
+import { COLUMN_LABELS, DEFAULT_VIEW, applyView, type OpsColumnKey, type OpsViewDefinition } from '@/lib/ops-views'
+import type { OpsChoices, OpsFormConfig, OpsFormRow, OpsSendResult } from '@/server/ops-forms/ops-forms'
+import type { OpsView } from '@/server/ops-forms/views'
 import { NewOpsFormDrawer, type OpsPrefill } from './NewOpsFormDrawer'
 import { OpsFormDrawer } from './OpsFormDrawer'
+import { OpsViewEditor } from './OpsViewEditor'
 import { StateChip, api, errorText, formatWhen, primary, relative, textLink } from './shared'
 
 /** '2026-12-15' as '15.12.26'. */
@@ -22,6 +25,14 @@ const shortDay = (iso: string) => {
  */
 const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'working', 'handled']
 const waiting = (row: OpsFormRow) => row.state !== 'submitted' && row.state !== 'handled'
+/** A status tab as view filters, so "save as a view" from it keeps what was on screen. */
+const STATUS_FILTERS: Record<OpsFilter, (stages: { id: string }[]) => OpsViewDefinition['filters']> = {
+  all: () => ({}),
+  waiting: () => ({ states: ['draft', 'sent', 'opened', 'filling'] }),
+  submitted: () => ({ states: ['submitted'] }),
+  working: (stages) => ({ states: stages.map((s) => `stage:${s.id}`) }),
+  handled: () => ({ states: ['handled'] }),
+}
 
 export function OpsFormsTable({
   rows,
@@ -32,6 +43,9 @@ export function OpsFormsTable({
   basePath = '/operations',
   record,
   toolbar,
+  views = [],
+  viewId,
+  choices,
 }: {
   rows: OpsFormRow[]
   counts: Record<OpsFilter, number>
@@ -46,8 +60,16 @@ export function OpsFormsTable({
   record?: { ref: string; prefill?: OpsPrefill }
   /** Shown beside the send button (the CRM's "open the full XTRA Sign"). */
   toolbar?: React.ReactNode
+  /** Saved views the person may use, and the one on screen (rows then come unfiltered, and the view filters them). */
+  views?: OpsView[]
+  viewId?: string
+  choices?: OpsChoices
 }) {
   const filterHref = (key: OpsFilter) => (key === 'all' ? basePath : `${basePath}?filter=${key}`)
+  const viewHref = (id: string) => `${basePath}?view=${id}`
+  const active = views.find((v) => v.id === viewId) ?? null
+  const definition: OpsViewDefinition = active?.definition ?? DEFAULT_VIEW
+  const [editor, setEditor] = useState<'new' | 'edit' | null>(null)
   const router = useRouter()
   const [cardId, setCardId] = useState<string | null>(openId ?? null)
   const [newOpen, setNewOpen] = useState(false)
@@ -57,8 +79,9 @@ export function OpsFormsTable({
   const typed = useDeferredValue(query)
   // Every word must appear somewhere in the row: customer, order, contact, account manager or sender.
   const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const shownRows = words.length === 0 ? rows : rows.filter((row) => {
-    const hay = [row.customerName, row.orderNumber, row.contactName, row.accountManager, row.sentBy].filter(Boolean).join(' ').toLowerCase()
+  const inView = active ? applyView(rows, definition) : rows
+  const shownRows = words.length === 0 ? inView : inView.filter((row) => {
+    const hay = [row.customerName, row.orderNumber, row.contactName, row.accountManager, row.sentBy, row.phone, row.email, row.eventType].filter(Boolean).join(' ').toLowerCase()
     return words.every((w) => hay.includes(w))
   })
 
@@ -172,8 +195,8 @@ export function OpsFormsTable({
   )
 
   // Newest first by default; "הפצה" sorts by the day the gift goes out, soonest first, unanswered last.
-  const [byDistribution, setByDistribution] = useState(false)
-  const sorted = byDistribution
+  const [byDistribution, setByDistribution] = useState(definition.sort === 'distribution')
+  const sorted = byDistribution && definition.sort !== 'distribution'
     ? [...shownRows].sort((a, b) => {
         const ka = a.distribution?.date ? `${a.distribution.date} ${a.distribution.hour ?? '99'}` : '~'
         const kb = b.distribution?.date ? `${b.distribution.date} ${b.distribution.hour ?? '99'}` : '~'
@@ -181,18 +204,30 @@ export function OpsFormsTable({
       })
     : shownRows
 
-  const COLUMNS: { key: string; label: string; cell: (row: OpsFormRow) => React.ReactNode }[] = [
-    { key: 'customer', label: 'לקוח', cell: customer },
-    { key: 'state', label: 'מצב', cell: state },
-    { key: 'distribution', label: 'הפצה', cell: distribution },
-    { key: 'event', label: 'אירוע', cell: (row) => muted(row.eventType) },
-    { key: 'banners', label: 'באנרים', cell: (row) => muted(row.banners) },
-    { key: 'sent', label: 'נשלח ללקוח', cell: sentDay },
-    { key: 'sender', label: 'שלח', cell: (row) => muted(row.sentBy) },
-    { key: 'manager', label: 'מנהל תיק', cell: (row) => muted(row.accountManager) },
-    { key: 'files', label: 'קבצים', cell: files },
-    { key: 'activity', label: 'פעילות אחרונה', cell: (row) => <span className="whitespace-nowrap" suppressHydrationWarning>{relative(row.lastActivityAt)}</span> },
-  ]
+  const clip = (text: string | null) => (text ? <span className="line-clamp-2 block max-w-64 whitespace-pre-line" title={text}>{text}</span> : <span className="text-muted">—</span>)
+  const when = (iso: string | null) => (iso ? <span className="whitespace-nowrap" suppressHydrationWarning>{formatWhen(iso)}</span> : <span className="text-muted">—</span>)
+  const CELLS: Record<OpsColumnKey, (row: OpsFormRow) => React.ReactNode> = {
+    customer,
+    contact: (row) => muted(row.contactName),
+    order: (row) => (row.orderNumber ? <bdi dir="ltr">{row.orderNumber}</bdi> : <span className="text-muted">—</span>),
+    phone: (row) => (row.phone ? <bdi dir="ltr" className="whitespace-nowrap">{row.phone.replace(/^\+972/, '0')}</bdi> : <span className="text-muted">—</span>),
+    email: (row) => (row.email ? <bdi dir="ltr">{row.email}</bdi> : <span className="text-muted">—</span>),
+    state,
+    distribution,
+    event: (row) => muted(row.eventType),
+    banners: (row) => muted(row.banners),
+    greeting: (row) => clip(row.greeting),
+    notes: (row) => clip(row.notes),
+    internalNote: (row) => clip(row.internalNote),
+    sent: sentDay,
+    submitted: (row) => when(row.submittedAt),
+    sender: (row) => muted(row.sentBy),
+    manager: (row) => muted(row.accountManager),
+    files,
+    activity: (row) => <span className="whitespace-nowrap" suppressHydrationWarning>{relative(row.lastActivityAt)}</span>,
+    nextReminder: (row) => (!waiting(row) ? <span className="text-muted">—</span> : when(row.nextReminderAt)),
+  }
+  const COLUMNS = definition.columns.map((key) => ({ key, label: COLUMN_LABELS[key], cell: CELLS[key] }))
 
   return (
     <section className={`flex flex-col gap-4 ${record ? 'mt-0' : 'mt-5'}`}>
@@ -208,13 +243,34 @@ export function OpsFormsTable({
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <nav className={record ? 'hidden' : 'flex flex-wrap gap-2'} aria-label="סינון לפי מצב">
-              {FILTERS.map((key) => (
-                <Link key={key} href={filterHref(key)} aria-current={filter === key ? 'page' : undefined} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm ${filter === key ? 'border-slate-900 bg-slate-900 font-semibold text-white' : 'border-line bg-surface text-fg hover:border-brand'}`}>
-                  {FILTER_LABELS[key]}
-                  <span className={`rounded-full px-1.5 text-xs font-semibold ${filter === key ? 'bg-white/20' : 'bg-bg text-muted'}`}>{counts[key] ?? 0}</span>
-                </Link>
-              ))}
+            <nav className={record ? 'hidden' : 'flex flex-wrap items-center gap-2'} aria-label="תצוגות">
+              {FILTERS.map((key) => {
+                const on = !active && filter === key
+                return (
+                  <Link key={key} href={filterHref(key)} aria-current={on ? 'page' : undefined} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm ${on ? 'border-slate-900 bg-slate-900 font-semibold text-white' : 'border-line bg-surface text-fg hover:border-brand'}`}>
+                    {FILTER_LABELS[key]}
+                    <span className={`rounded-full px-1.5 text-xs font-semibold ${on ? 'bg-white/20' : 'bg-bg text-muted'}`}>{counts[key] ?? 0}</span>
+                  </Link>
+                )
+              })}
+              {views.length ? <span className="mx-1 h-6 w-px bg-line" aria-hidden="true" /> : null}
+              {views.map((v) => {
+                const on = v.id === active?.id
+                return (
+                  <Link key={v.id} href={viewHref(v.id)} aria-current={on ? 'page' : undefined} title={v.shared ? `תצוגה של ${v.ownerName ?? 'הצוות'}, גלויה לכולם` : 'תצוגה אישית'} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm ${on ? 'border-indigo-700 bg-indigo-700 font-semibold text-white' : 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:border-indigo-400'}`}>
+                    {v.shared ? null : (
+                      <svg viewBox="0 0 20 20" className="size-3.5" fill="currentColor" aria-hidden="true">
+                        <path d="M10 2a4 4 0 0 0-4 4v2H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-1V6a4 4 0 0 0-4-4Zm-2 6V6a2 2 0 1 1 4 0v2H8Z" />
+                      </svg>
+                    )}
+                    {v.name}
+                    {on ? <span className="rounded-full bg-white/20 px-1.5 text-xs font-semibold">{inView.length}</span> : null}
+                  </Link>
+                )
+              })}
+              <button type="button" onClick={() => setEditor('new')} className="inline-flex min-h-11 items-center rounded-full border border-dashed border-line px-4 text-sm text-muted hover:border-brand hover:text-fg">
+                + תצוגה חדשה
+              </button>
             </nav>
             <div className="flex flex-wrap items-center gap-2">
               {toolbar}
@@ -223,16 +279,24 @@ export function OpsFormsTable({
           </div>
 
           {rows.length > 0 && !record ? (
-            <label className="block">
-              <span className="sr-only">חיפוש טופס</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="חיפוש לפי לקוח, מספר הזמנה, איש קשר או מנהל תיק"
-                className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-fg outline-none focus:border-brand sm:max-w-md"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="block min-w-0 flex-1 sm:max-w-md">
+                <span className="sr-only">חיפוש טופס</span>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="חיפוש לפי לקוח, מספר הזמנה, איש קשר, טלפון או מנהל תיק"
+                  className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-fg outline-none focus:border-brand"
+                />
+              </label>
+              <button type="button" onClick={() => setEditor(active?.canEdit ? 'edit' : 'new')} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-fg hover:border-brand">
+                <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M3 5h14M6 10h8M8.5 15h3" strokeLinecap="round" />
+                </svg>
+                {active?.canEdit ? 'עריכת התצוגה' : 'עמודות ומסננים'}
+              </button>
+            </div>
           ) : null}
 
           {rows.length === 0 ? (
@@ -333,6 +397,20 @@ export function OpsFormsTable({
       )}
 
       {cardId ? <OpsFormDrawer key={cardId} id={cardId} onClose={closeCard} /> : null}
+      {editor ? (
+        <OpsViewEditor
+          // A new view starts from what is on screen: this view's columns and filters, or the status tab's.
+          start={active ? definition : { ...DEFAULT_VIEW, filters: STATUS_FILTERS[filter](config.stages ?? []) }}
+          editing={editor === 'edit' ? active : null}
+          choices={{ managers: choices?.managers ?? [], senders: choices?.senders ?? [], events: choices?.events ?? [], stages: config.stages ?? [] }}
+          onClose={() => setEditor(null)}
+          onSaved={(id) => {
+            setEditor(null)
+            router.push(id ? viewHref(id) : basePath)
+            router.refresh()
+          }}
+        />
+      ) : null}
       {newOpen ? <NewOpsFormDrawer config={config} onClose={closeNew} prefill={record?.prefill} externalRef={record?.ref} /> : null}
     </section>
   )

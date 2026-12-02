@@ -2,7 +2,8 @@
 
 import { OpsFormsTable } from '@/components/ops-forms/OpsFormsTable'
 import type { OpsFilter } from '@/lib/ops-form'
-import type { OpsFormConfig, OpsFormRow } from '@/server/ops-forms/ops-forms'
+import type { OpsChoices, OpsFormConfig, OpsFormRow } from '@/server/ops-forms/ops-forms'
+import type { OpsView } from '@/server/ops-forms/views'
 import { EmbedFrame } from './EmbedFrame'
 import { OpenDashboard } from './OpenDashboard'
 
@@ -20,7 +21,7 @@ export function EmbedOps({
 }: {
   frame: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; publicUrl: string }
   /** Null until someone is signed in, and, for a record, until the panel has said which record. */
-  data: { rows: OpsFormRow[]; counts: Record<OpsFilter, number>; config: OpsFormConfig } | null
+  data: { rows: OpsFormRow[]; counts: Record<OpsFilter, number>; config: OpsFormConfig; choices?: OpsChoices; views?: OpsView[]; viewId?: string } | null
   filter: OpsFilter
   /** Set on the record page once the record is known; undefined on the list. */
   recordRef?: string | null
@@ -34,7 +35,7 @@ export function EmbedOps({
           <main className={`min-h-dvh bg-bg ${onRecord ? "p-3" : "p-4"}`}>
             {onRecord ? null : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
             <OpsFormsTable
-              key={openId ?? ''}
+              key={`${openId ?? ''}:${data.viewId ?? filter}`}
               rows={data.rows}
               counts={data.counts}
               filter={filter}
@@ -44,6 +45,9 @@ export function EmbedOps({
               basePath={onRecord ? `/embed/ops/record?ref=${recordRef}` : '/embed/ops'}
               record={recordRef ? { ref: recordRef, prefill: context.prefill } : undefined}
               toolbar={<OpenDashboard to="/operations" />}
+              views={onRecord ? [] : data.views}
+              viewId={onRecord ? undefined : data.viewId}
+              choices={data.choices}
             />
           </main>
         ) : null

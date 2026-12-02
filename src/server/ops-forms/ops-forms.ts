@@ -27,7 +27,6 @@ import {
   type OpsStage,
   type StageMark,
   type BannersAnswer,
-  type ChoiceAnswer,
 } from '@/lib/ops-form'
 import { toIsraeliNationalFormat } from '@/lib/phone'
 import { generateToken } from '@/server/auth/tokens'
@@ -303,8 +302,23 @@ export type OpsFormRow = {
   distribution: { date: string | null; hour: string | null } | null
   eventType: string | null
   banners: string | null
+  /** For filtering by who prepares the banners. */
+  bannersMaker: 'xtra' | 'customer' | 'no' | 'unset'
+  stageId: string | null
+  createdAt: string
+  submittedAt: string | null
+  phone: string | null
+  email: string | null
+  greeting: string | null
+  notes: string | null
+  internalNote: string | null
   fileCount: number
   reachable: boolean
+}
+
+const makerOf = (answer: unknown): OpsFormRow['bannersMaker'] => {
+  const a = (answer ?? null) as BannersAnswer | null
+  return a?.needed === 'no' ? 'no' : a?.needed === 'yes' && (a.maker === 'xtra' || a.maker === 'customer') ? a.maker : 'unset'
 }
 
 const answerText = (form: Form, id: string): string | null => {
@@ -321,7 +335,10 @@ function describe(form: Form, sends: SendRow[], state: OpsFormState): string | n
   return null
 }
 
-export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'all', externalRef?: string | null): Promise<{ rows: OpsFormRow[]; counts: Record<OpsFilter, number> }> {
+/** The values a view can filter by, across every form (not only the ones on screen). */
+export type OpsChoices = { managers: string[]; senders: string[]; events: string[] }
+
+export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'all', externalRef?: string | null): Promise<{ rows: OpsFormRow[]; counts: Record<OpsFilter, number>; choices: OpsChoices }> {
   const db = getDb()
   // ponytail: one page of 500, newest first. Add paging when a team passes that.
   const forms = await db
@@ -341,6 +358,7 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
   ])
   const fileCount = new Map(files.map((f) => [f.formId, f.n]))
   const counts: Record<OpsFilter, number> = { all: forms.length, waiting: 0, submitted: 0, working: 0, handled: 0 }
+  const seen = { managers: new Set<string>(), senders: new Set<string>(), events: new Set<string>() }
   const rows: OpsFormRow[] = []
   for (const { form, lead, sender } of forms) {
     const mine = sends.filter((s) => s.leadId === form.leadId)
@@ -348,6 +366,11 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
     const stage = state === 'handled' ? null : currentStage(form.stageHistory)
     const bucket = filterOf(state, Boolean(stage))
     counts[bucket]++
+    seen.senders.add(sender)
+    const manager = managerOf(lead.data)?.name
+    if (manager) seen.managers.add(manager)
+    const event = answerText(form, 'event_type')
+    if (event) seen.events.add(event)
     if (filter !== 'all' && bucket !== filter) continue
     const when = answersOf(form).distribution_date
     const questions = visibleQuestions({ ...form, questions: questionsOf(form) })
@@ -369,6 +392,15 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
       distribution: when ? { date: dateOf(when), hour: hourOf(when) } : null,
       eventType: answerText(form, 'event_type'),
       banners: answerText(form, 'banners'),
+      bannersMaker: makerOf(answersOf(form).banners),
+      stageId: stage?.stageId ?? null,
+      createdAt: form.createdAt.toISOString(),
+      submittedAt: form.submittedAt?.toISOString() ?? null,
+      phone: lead.phone,
+      email: lead.email,
+      greeting: answerText(form, 'greeting'),
+      notes: answerText(form, 'notes'),
+      internalNote: form.internalNote,
       fileCount: fileCount.get(form.id) ?? 0,
       reachable,
     })
@@ -376,7 +408,8 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
   // Forms sent from a quote whose account manager is not known yet: asked for now, shown on the next look.
   const unknownManagers = forms.filter((f) => f.form.externalRef && !managerOf(f.lead.data)).slice(0, 5)
   if (unknownManagers.length) await background(() => Promise.all(unknownManagers.map((f) => rememberAccountManager(f.form.id))))
-  return { rows, counts }
+  const sorted = (set: Set<string>) => [...set].sort((a, b) => a.localeCompare(b, 'he'))
+  return { rows, counts, choices: { managers: sorted(seen.managers), senders: sorted(seen.senders), events: sorted(seen.events) } }
 }
 
 export type OpsFormCard = OpsFormRow & {
@@ -455,6 +488,13 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
     distribution: when ? { date: dateOf(when), hour: hourOf(when) } : null,
     eventType: answerText(form, 'event_type'),
     banners: answerText(form, 'banners'),
+    bannersMaker: makerOf(answers.banners),
+    createdAt: form.createdAt.toISOString(),
+    submittedAt: form.submittedAt?.toISOString() ?? null,
+    phone: points.phones[0] ?? null,
+    email: points.emails[0] ?? null,
+    greeting: answerText(form, 'greeting'),
+    notes: answerText(form, 'notes'),
     fileCount: files.length,
     reachable,
     link: linkOf(form.token),
