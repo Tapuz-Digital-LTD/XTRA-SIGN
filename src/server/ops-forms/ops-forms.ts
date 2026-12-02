@@ -727,14 +727,22 @@ async function liveFiles(formId: string): Promise<number> {
   return row?.n ?? 0
 }
 
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff',
+  pdf: 'application/pdf', zip: 'application/zip', csv: 'text/csv', txt: 'text/plain', mp4: 'video/mp4', mov: 'video/quicktime',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ppt: 'application/vnd.ms-powerpoint',
+}
+
 function checkFile(input: { fileName?: unknown; sizeBytes?: unknown; contentType?: unknown }): { fileName: string; sizeBytes: number; contentType: string } | string {
   const fileName = typeof input.fileName === 'string' ? input.fileName.replace(/[\\/\u0000-\u001f]/g, ' ').trim().slice(-150) : ''
   const sizeBytes = typeof input.sizeBytes === 'number' ? Math.floor(input.sizeBytes) : 0
   if (!fileName || !fileAllowed(fileName)) return 'סוג הקובץ הזה לא נתמך. אפשר לצרף תמונות, PDF, קובצי עיצוב, אקסל, וורד ו-ZIP.'
   if (sizeBytes <= 0) return 'הקובץ ריק.'
   if (sizeBytes > MAX_FILE_BYTES) return 'הקובץ גדול מ-25MB. נסו לכווץ אותו או לשלוח קישור בהערות.'
-  const contentType = typeof input.contentType === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(input.contentType) ? input.contentType : 'application/octet-stream'
-  return { fileName, sizeBytes, contentType }
+  // Decided by the extension we allowed, never by what the stranger's browser declared: a "logo.png" must not be stored as a web page.
+  return { fileName, sizeBytes, contentType: MIME_BY_EXT[fileExt(fileName)] ?? 'application/octet-stream' }
 }
 
 /** The storage prefix a link may upload under — for the development stand-in, which has no presigned URL to enforce it. */

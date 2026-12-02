@@ -261,6 +261,13 @@ describe('from the CRM to the full dashboard', () => {
     const { nonce } = await startHandshake()
     expect(await redeemDashboardPass(nonce)).toBe(false)
 
+    // Signed in as someone else here: the pass does not replace them.
+    const { userId: other } = await orgWithUser(mail())
+    expect(await redeemDashboardPass(await issueDashboardPass(userId))).toBe(true)
+    expect(await redeemDashboardPass(await issueDashboardPass(other))).toBe(false)
+    expect((await getSession())?.userId).toBe(userId)
+    cookieJar.clear()
+
     const later = await issueDashboardPass(userId)
     await db.update(schema.users).set({ disabledAt: new Date() }).where(eq(schema.users.id, userId))
     expect(await redeemDashboardPass(later)).toBe(false)

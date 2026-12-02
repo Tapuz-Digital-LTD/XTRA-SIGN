@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm'
 import { cookies } from 'next/headers'
-import { createSession } from '@/server/auth/session'
+import { createSession, getSession } from '@/server/auth/session'
 import { generateToken, hashToken } from '@/server/auth/tokens'
 import { FireberryProvider } from '@/server/crm/fireberry'
 import { crmOrganization } from '@/server/crm/organization'
@@ -205,6 +205,9 @@ export async function redeemDashboardPass(token: unknown): Promise<boolean> {
   const userId = row.binding.slice(PASS_PREFIX.length)
   const [user] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.id, userId), isNull(schema.users.disabledAt))).limit(1)
   if (!user) return false
+  // Never replaces someone else's sign-in in this browser: a pass someone sent you must not log you in as them.
+  const current = await getSession()
+  if (current) return current.userId === user.id
   await createSession(user.id, 'web')
   return true
 }
