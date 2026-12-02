@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, or } from 'drizzle-orm'
 import type { StaffSession } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
 import { isReportEntity } from './query'
@@ -39,7 +39,8 @@ export async function listSavedReports(session: StaffSession): Promise<SavedRepo
   const rows = await db
     .select()
     .from(schema.savedReports)
-    .where(and(eq(schema.savedReports.organizationId, session.organizationId), or(eq(schema.savedReports.ownerUserId, session.userId), eq(schema.savedReports.shared, true))))
+    // The same table holds the operations list's saved views (entity 'ops_view'); they are not reports.
+    .where(and(eq(schema.savedReports.organizationId, session.organizationId), ne(schema.savedReports.entity, 'ops_view'), or(eq(schema.savedReports.ownerUserId, session.userId), eq(schema.savedReports.shared, true))))
     .orderBy(desc(schema.savedReports.updatedAt))
     .limit(200)
   const ownerIds = [...new Set(rows.map((r) => r.ownerUserId))]
@@ -52,7 +53,7 @@ export async function getSavedReport(session: StaffSession, id: string): Promise
   const [row] = await getDb()
     .select()
     .from(schema.savedReports)
-    .where(and(eq(schema.savedReports.id, id), eq(schema.savedReports.organizationId, session.organizationId), or(eq(schema.savedReports.ownerUserId, session.userId), eq(schema.savedReports.shared, true))))
+    .where(and(eq(schema.savedReports.id, id), eq(schema.savedReports.organizationId, session.organizationId), ne(schema.savedReports.entity, 'ops_view'), or(eq(schema.savedReports.ownerUserId, session.userId), eq(schema.savedReports.shared, true))))
     .limit(1)
   return row ? toView(row, null, session) : null
 }

@@ -19,7 +19,7 @@ export const errorBox = 'rounded-lg border border-red-200 bg-red-50 px-3 py-2 te
 export type ApiResult<T> = { ok: boolean; status: number; data: (T & { error?: { message?: string } }) | null }
 
 /** JSON in, JSON out. Never throws: a dropped connection comes back as `ok: false` with no data. */
-export async function api<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' = 'GET', body?: unknown): Promise<ApiResult<T>> {
+export async function api<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'GET', body?: unknown): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, method === 'GET' ? undefined : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
     const data = (await response.json().catch(() => null)) as ApiResult<T>['data']
