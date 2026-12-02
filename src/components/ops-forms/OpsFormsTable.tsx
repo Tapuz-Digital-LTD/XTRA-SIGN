@@ -24,7 +24,8 @@ const shortDay = (iso: string) => {
  * A table on wide screens, a stack of cards on a phone; the whole story of
  * one form opens in a drawer.
  */
-const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'working', 'handled']
+// No "בתפעול" tab: each of the team's stages has its own saved view, which says more than one tab for all of them.
+const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'handled']
 const waiting = (row: OpsFormRow) => row.state !== 'submitted' && row.state !== 'handled'
 /** A status tab as view filters, so "save as a view" from it keeps what was on screen. */
 const STATUS_FILTERS: Record<OpsFilter, (stages: { id: string }[]) => OpsViewDefinition['filters']> = {
