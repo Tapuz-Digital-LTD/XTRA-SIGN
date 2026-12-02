@@ -41,4 +41,8 @@ main.innerHTML =
 mountPanel(document.getElementById('root'), import.meta.env.VITE_SIGN_URL, {
   context: () => ({ userName: 'שירן (הדמיה)', userEmail: 'dev-admin@example.test', recordId: null, objectType: null, ...(view === 'quote' ? QUOTE : view === 'supplier' ? SUPPLIER : {}) }),
   prove: () => ({ ok: true }),
+  navigate: (objectType, recordId) => {
+    // The real CRM would open the record; the drawing says so in its banner.
+    document.querySelector('.demo-flag').textContent = `הדמיה: Fireberry עבר עכשיו לרשומה ${recordId} (סוג ${objectType}).`
+  },
 })

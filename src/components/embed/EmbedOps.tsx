@@ -30,7 +30,7 @@ export function EmbedOps({
   const onRecord = recordRef !== undefined
   return (
     <EmbedFrame {...frame} needsRecord={onRecord && !recordRef}>
-      {(context) =>
+      {(context, openRecord) =>
         data ? (
           <main className={`min-h-dvh bg-bg ${onRecord ? "p-3" : "p-4"}`}>
             {onRecord ? null : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
@@ -48,6 +48,7 @@ export function EmbedOps({
               views={onRecord ? [] : data.views}
               viewId={onRecord ? undefined : data.viewId}
               choices={data.choices}
+              openCrmRecord={openRecord}
             />
           </main>
         ) : null

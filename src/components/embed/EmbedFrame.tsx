@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
-import type { EmbedContext } from '@/lib/embed'
+import { EMBED_MESSAGES, type EmbedContext } from '@/lib/embed'
 import { useEmbed } from './useEmbed'
 
 /**
@@ -14,7 +14,7 @@ import { useEmbed } from './useEmbed'
  * renders that record's page. (An id only. What the record knows about the
  * customer never travels in the address.)
  */
-export function EmbedFrame({ signedIn, origins, panels, retried, needsRecord, children }: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; needsRecord?: boolean; publicUrl?: string; children: (context: EmbedContext) => ReactNode }) {
+export function EmbedFrame({ signedIn, origins, panels, retried, needsRecord, children }: { signedIn: boolean; origins: string[]; panels: string[]; retried: boolean; needsRecord?: boolean; publicUrl?: string; children: (context: EmbedContext, openRecord: (objectType: number, id: string) => boolean) => ReactNode }) {
   const state = useEmbed({ signedIn, origins, panels, retried })
   const router = useRouter()
   const recordId = state.status === 'ready' ? state.context.recordId : null
@@ -47,5 +47,12 @@ export function EmbedFrame({ signedIn, origins, panels, retried, needsRecord, ch
   if (needsRecord) {
     return <p className="p-6 text-center text-sm text-muted">החלונית הזו מוצגת בתוך הצעת מחיר.</p>
   }
-  return <>{children(state.context)}</>
+  const { context, panelOrigin } = state
+  /** Moves the CRM itself to a record, when the panel can; false = let the plain link do it. */
+  const openRecord = (objectType: number, id: string) => {
+    if (!context.canNavigate || window.parent === window) return false
+    window.parent.postMessage({ type: EMBED_MESSAGES.navigate, objectType, recordId: id }, panelOrigin)
+    return true
+  }
+  return <>{children(context, openRecord)}</>
 }
