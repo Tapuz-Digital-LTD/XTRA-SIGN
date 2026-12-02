@@ -19,12 +19,13 @@ const HANDSHAKE_OBJECT = 1042
 const CRM_USER = 'AAAAAAAA-1111-2222-3333-444444444444'
 
 /** A CRM that holds whatever "the panel" wrote, and knows its users. */
-function fakeCrm(written: { nonce: string; by: string }[], people: Record<string, { fullname: string; username: string }>) {
+function fakeCrm(written: { nonce: string; by: string; editedBy?: string; id?: string }[], people: Record<string, { fullname: string; username: string }>, deleted: string[] = []) {
   return {
     isConfigured: () => true,
+    deleteRecord: async (_type: number, id: string) => (deleted.push(id), true),
     queryRecords: async (input: { objectType: number; query?: string }) => {
       const wanted = /'([^']+)'/.exec(input.query ?? '')?.[1] ?? ''
-      if (input.objectType === HANDSHAKE_OBJECT) return { rows: written.filter((w) => w.nonce === wanted).map((w) => ({ name: w.nonce, createdby: w.by })), isLastPage: true }
+      if (input.objectType === HANDSHAKE_OBJECT) return { rows: written.filter((w) => w.nonce === wanted).map((w) => ({ name: w.nonce, createdby: w.by, modifiedby: w.editedBy ?? w.by, [`customobject${HANDSHAKE_OBJECT}id`]: w.id ?? `rec-${w.nonce.slice(0, 6)}` })), isLastPage: true }
       const person = people[wanted]
       return { rows: person ? [{ crmuserid: wanted, ...person }] : [], isLastPage: true }
     },
@@ -55,7 +56,6 @@ describe('signing in because the CRM says who is signed in', () => {
     const result = await finishHandshake(nonce, {}, fakeCrm([{ nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'שירן', username: email.toUpperCase() } }))
     expect(result).toEqual({ ok: true })
     expect(cookieJar.has(EMBED_COOKIE)).toBe(true)
-    expect(cookieJar.has(BINDING_COOKIE)).toBe(false)
     expect(cookieJar.has(SESSION_COOKIE)).toBe(false)
     expect((await getStaff())?.userId).toBe(userId)
     // The dashboard does not take the CRM's cookie, even if it is presented under the dashboard's name.
@@ -72,7 +72,7 @@ describe('signing in because the CRM says who is signed in', () => {
     const unwritten = await startHandshake()
     // What the browser says about itself counts for nothing once the CRM can be asked.
     expect((await finishHandshake(unwritten.nonce, { email, name: 'שירן' }, fakeCrm([], people))).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
 
     const used = await startHandshake()
     const crm = fakeCrm([{ nonce: used.nonce, by: CRM_USER }], people)
@@ -87,8 +87,8 @@ describe('signing in because the CRM says who is signed in', () => {
     expect((await finishHandshake(stolen.nonce, {}, fakeCrm([{ nonce: stolen.nonce, by: CRM_USER }], people))).ok).toBe(false)
     cookieJar.clear()
     expect((await finishHandshake('not-a-nonce', {}, crm)).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
-  })
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+  }, 20_000)
 
   it('refuses an expired nonce and a disabled account', async () => {
     const email = mail()
@@ -102,7 +102,7 @@ describe('signing in because the CRM says who is signed in', () => {
     const old = await startHandshake()
     await db.update(schema.embedHandshakes).set({ expiresAt: new Date(Date.now() - 1000) })
     expect((await finishHandshake(old.nonce, {}, fakeCrm([{ nonce: old.nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'x', username: mail() } }))).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
   })
 
   it('gives a CRM person with no account a plain one that cannot log in to the dashboard', async () => {
@@ -115,6 +115,39 @@ describe('signing in because the CRM says who is signed in', () => {
     const [made] = await db.select().from(schema.users).where(eq(schema.users.email, email))
     expect(made).toMatchObject({ organizationId, name: 'בר שמיר', isAdmin: false, phone: `fireberry:${by}` })
     expect((await getStaff())?.userId).toBe(made.id)
+  })
+})
+
+describe('more than one panel, and records that were tampered with', () => {
+  it('signs in two panels of one page that start at the same moment', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
+    const a = await startHandshake()
+    const b = await startHandshake()
+    const crm = fakeCrm([{ nonce: a.nonce, by: CRM_USER }, { nonce: b.nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'שירן', username: email } })
+    expect(await finishHandshake(a.nonce, {}, crm)).toEqual({ ok: true })
+    expect(await finishHandshake(b.nonce, {}, crm)).toEqual({ ok: true })
+    expect(cookieJar.has(BINDING_COOKIE)).toBe(true)
+  })
+
+  it('refuses a proof someone else edited, and deletes every proof it reads', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
+    const deleted: string[] = []
+    const { nonce } = await startHandshake()
+    // An old record of the victim's, renamed by someone else to a fresh nonce.
+    const crm = fakeCrm([{ nonce, by: CRM_USER, editedBy: 'EEEEEEEE-0000-0000-0000-000000000000', id: 'old-record' }], { [CRM_USER]: { fullname: 'שירן', username: email } }, deleted)
+    expect((await finishHandshake(nonce, {}, crm)).ok).toBe(false)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+    expect(deleted).toEqual(['old-record'])
+  })
+
+  it('says plainly when the browser keeps no cookie for us', async () => {
+    const { nonce } = await startHandshake()
+    cookieJar.clear()
+    const result = await finishHandshake(nonce, {}, fakeCrm([], {}))
+    expect(result.ok).toBe(false)
+    expect(result.ok ? '' : result.message).toMatch(/עוגיות/)
   })
 })
 

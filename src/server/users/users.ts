@@ -1,4 +1,4 @@
-import { and, eq, ne, or, desc } from 'drizzle-orm'
+import { and, eq, ne, or, desc, notLike } from 'drizzle-orm'
 import { AUDIT_EVENTS } from './admin-audit'
 import { normalizeIsraeliPhone, UNSUPPORTED_PHONE_MESSAGE } from '@/lib/phone'
 import type { StaffSession } from '@/server/auth/session'
@@ -50,7 +50,7 @@ export async function listUsers(session: StaffSession): Promise<UserRow[]> {
     .from(schema.users)
     // Scoped to the admin's own organization. An admin is an admin of their
     // tenant, never globally.
-    .where(eq(schema.users.organizationId, session.organizationId))
+    .where(and(eq(schema.users.organizationId, session.organizationId), notLike(schema.users.email, `%@${DELETED_DOMAIN}`)))
     .orderBy(schema.users.name)
 
   return rows.map((row) => ({
@@ -236,6 +236,47 @@ export async function updateUser(input: {
     metadata: { phoneChanged: true, previousEmail: target.email },
   })
 
+  return { ok: true }
+}
+
+// ── delete ─────────────────────────────────────────────────────────────────
+
+/**
+ * A deleted account's row stays, because history names it (who sent a
+ * document, who handled a form, who signed in). What goes is everything that
+ * identifies or admits the person: the email and phone are replaced by
+ * placeholders on a reserved domain, so the same person can be added again,
+ * and the account is disabled with every session ended. The list hides it.
+ */
+export const DELETED_DOMAIN = 'deleted.invalid'
+
+export async function deleteUser(input: { session: StaffSession; userId: string; ip?: string | null }): Promise<{ ok: true } | { ok: false; message: string }> {
+  requireAdmin(input.session)
+  if (input.userId === input.session.userId) return { ok: false, message: 'לא ניתן למחוק את המשתמש שלך.' }
+
+  const db = getDb()
+  const [target] = await db
+    .select({ id: schema.users.id, email: schema.users.email, disabledAt: schema.users.disabledAt, ownerUserId: schema.organizations.ownerUserId })
+    .from(schema.users)
+    .innerJoin(schema.organizations, eq(schema.organizations.id, schema.users.organizationId))
+    .where(and(eq(schema.users.id, input.userId), eq(schema.users.organizationId, input.session.organizationId), notLike(schema.users.email, `%@${DELETED_DOMAIN}`)))
+    .limit(1)
+  if (!target) return { ok: false, message: 'המשתמש לא נמצא.' }
+  if (target.ownerUserId === target.id) return { ok: false, message: 'זה המשתמש של בעל החשבון, ואותו אי אפשר למחוק.' }
+
+  await db
+    .update(schema.users)
+    .set({ email: `deleted+${target.id}@${DELETED_DOMAIN}`, phone: `deleted:${target.id}`, disabledAt: target.disabledAt ?? new Date() })
+    .where(eq(schema.users.id, target.id))
+  await db.delete(schema.userSessions).where(eq(schema.userSessions.userId, target.id))
+
+  await recordAdminAction({
+    organizationId: input.session.organizationId,
+    type: AUDIT_EVENTS.USER_DELETED,
+    actorEmail: input.session.email,
+    targetEmail: target.email,
+    ip: input.ip,
+  })
   return { ok: true }
 }
 

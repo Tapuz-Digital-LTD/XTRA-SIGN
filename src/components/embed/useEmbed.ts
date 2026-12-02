@@ -32,7 +32,7 @@ export function useEmbed({ signedIn, origins, panels, retried }: { signedIn: boo
 
     async function onMessage(event: MessageEvent) {
       if (event.source !== window.parent || !isPanelOrigin(event.origin, origins, panels)) return
-      const data = event.data as { type?: string; context?: EmbedContext; ok?: boolean } | null
+      const data = event.data as { type?: string; context?: EmbedContext; ok?: boolean; error?: string } | null
       if (data?.type === EMBED_MESSAGES.context && data.context && !context.current) {
         context.current = data.context
         if (signedIn) return setState({ status: 'ready', context: data.context })
@@ -50,7 +50,8 @@ export function useEmbed({ signedIn, origins, panels, retried }: { signedIn: boo
       if (data?.type === EMBED_MESSAGES.proved && nonce.current) {
         const mine = nonce.current
         nonce.current = null
-        if (data.ok === false) return fail('לא הצלחנו לזהות אתכם מול Fireberry. רעננו את העמוד ונסו שוב.')
+        // The CRM refused to let this user write the proof: refreshing will not change that, an administrator has to.
+        if (data.ok === false) return fail(`Fireberry לא אישרה את הזיהוי${data.error ? ` (${data.error})` : ''}. ייתכן שלתפקיד שלכם אין הרשאה ליצור רשומות ב"אימותי XTRA Sign". פנו למנהל ה-Fireberry.`)
         try {
           const done = await post({ step: 'finish', nonce: mine, userName: context.current?.userName, userEmail: context.current?.userEmail })
           if (!done.ok) return fail(((await done.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message)

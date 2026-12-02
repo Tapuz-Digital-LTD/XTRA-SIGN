@@ -7,6 +7,7 @@ import { getDb, schema } from '@/server/db'
 import {
   NotAdminError,
   createUser,
+  deleteUser,
   listUsers,
   setUserDisabled,
   setUserRole,
@@ -253,5 +254,37 @@ describe('disabling', () => {
 
     await setUserDisabled({ session: admin, userId: user.id, disabled: false })
     expect((await listUsers(admin)).find((u) => u.email === email)?.disabled).toBe(false)
+  })
+})
+
+describe('deleting users', () => {
+  it('removes the person from the list and from login, keeps the row for history, and frees email and phone', async () => {
+    const email = `gone-${suffix}@xtra.test`
+    const phone = freshPhone()
+    expect(await createUser({ session: admin, email, name: 'עוזב', phone, role: 'user' })).toMatchObject({ ok: true })
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email))
+    await db.insert(schema.userSessions).values({ userId: user.id, sessionHash: hashToken(`s-${suffix}`), expiresAt: new Date(Date.now() + 60_000) })
+
+    expect(await deleteUser({ session: admin, userId: user.id })).toEqual({ ok: true })
+    const [after] = await db.select().from(schema.users).where(eq(schema.users.id, user.id))
+    expect(after.name).toBe('עוזב')
+    expect(after.disabledAt).not.toBeNull()
+    expect(after.email).not.toBe(email)
+    expect((await listUsers(admin)).map((u) => u.id)).not.toContain(user.id)
+    expect(await db.select().from(schema.userSessions).where(eq(schema.userSessions.userId, user.id))).toEqual([])
+    // The same person can be added again.
+    expect(await createUser({ session: admin, email, name: 'חוזר', phone, role: 'user' })).toMatchObject({ ok: true })
+    // Deleting twice, or deleting oneself, or as a non-admin: refused.
+    expect((await deleteUser({ session: admin, userId: user.id })).ok).toBe(false)
+    expect((await deleteUser({ session: admin, userId: admin.userId })).ok).toBe(false)
+    await expect(deleteUser({ session: plain, userId: user.id })).rejects.toBeInstanceOf(NotAdminError)
+  })
+
+  it('cannot reach another organisation, nor the account owner', async () => {
+    const [stranger] = await db.insert(schema.users).values({ organizationId: otherOrgId, email: `far-${suffix}@xtra.test`, name: 'רחוק', phone: normalizeIsraeliPhone(freshPhone())! }).returning({ id: schema.users.id })
+    expect((await deleteUser({ session: admin, userId: stranger.id })).ok).toBe(false)
+    await db.update(schema.organizations).set({ ownerUserId: plain.userId }).where(eq(schema.organizations.id, orgId))
+    expect((await deleteUser({ session: admin, userId: plain.userId })).ok).toBe(false)
+    await db.update(schema.organizations).set({ ownerUserId: null }).where(eq(schema.organizations.id, orgId))
   })
 })
