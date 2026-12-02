@@ -5,11 +5,12 @@
  */
 
 export type OpsColumnKey =
-  | 'customer' | 'contact' | 'order' | 'phone' | 'email' | 'state' | 'distribution' | 'event' | 'banners' | 'greeting' | 'notes'
+  | 'customer' | 'quote' | 'contact' | 'order' | 'phone' | 'email' | 'state' | 'distribution' | 'event' | 'banners' | 'greeting' | 'notes'
   | 'internalNote' | 'sent' | 'submitted' | 'sender' | 'manager' | 'files' | 'activity' | 'nextReminder'
 
 export const COLUMN_LABELS: Record<OpsColumnKey, string> = {
   customer: 'לקוח',
+  quote: 'הצעת מחיר',
   contact: 'איש קשר',
   order: 'הזמנה',
   phone: 'טלפון',
@@ -30,7 +31,7 @@ export const COLUMN_LABELS: Record<OpsColumnKey, string> = {
   nextReminder: 'תזכורת הבאה',
 }
 export const ALL_COLUMNS = Object.keys(COLUMN_LABELS) as OpsColumnKey[]
-export const DEFAULT_COLUMNS: OpsColumnKey[] = ['customer', 'state', 'distribution', 'event', 'banners', 'sent', 'sender', 'manager', 'files', 'activity']
+export const DEFAULT_COLUMNS: OpsColumnKey[] = ['customer', 'quote', 'state', 'distribution', 'event', 'banners', 'sent', 'sender', 'manager', 'files', 'activity']
 
 export type DistributionWindow = 'today' | 'tomorrow' | 'this_week' | 'next_week' | 'this_month' | 'past' | 'unset'
 export const DISTRIBUTION_WINDOWS: Record<DistributionWindow, string> = {

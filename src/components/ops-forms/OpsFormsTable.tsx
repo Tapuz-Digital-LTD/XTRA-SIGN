@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useDeferredValue, useState } from 'react'
 import { FILTER_LABELS, type OpsFilter } from '@/lib/ops-form'
+import { fireberryRecordUrl } from '@/lib/embed'
 import { COLUMN_LABELS, DEFAULT_VIEW, applyView, type OpsColumnKey, type OpsViewDefinition } from '@/lib/ops-views'
 import type { OpsChoices, OpsFormConfig, OpsFormRow, OpsSendResult } from '@/server/ops-forms/ops-forms'
 import type { OpsView } from '@/server/ops-forms/views'
@@ -46,6 +47,7 @@ export function OpsFormsTable({
   views = [],
   viewId,
   choices,
+  openCrmRecord,
 }: {
   rows: OpsFormRow[]
   counts: Record<OpsFilter, number>
@@ -64,6 +66,8 @@ export function OpsFormsTable({
   views?: OpsView[]
   viewId?: string
   choices?: OpsChoices
+  /** Inside the CRM: move it to a record; false when it cannot, and the link opens the record in a tab instead. */
+  openCrmRecord?: (objectType: number, id: string) => boolean
 }) {
   const filterHref = (key: OpsFilter) => (key === 'all' ? basePath : `${basePath}?filter=${key}`)
   const viewHref = (id: string) => `${basePath}?view=${id}`
@@ -128,7 +132,7 @@ export function OpsFormsTable({
         {row.customerName ?? 'הלקוח ימלא'}
       </button>
       <div className="text-sm text-muted">
-        {[row.contactName, row.orderNumber ? `הזמנה ${row.orderNumber}` : null].filter(Boolean).map((part, i) => (
+        {[row.contactName, row.orderNumber && !definition.columns.includes('quote') ? `הזמנה ${row.orderNumber}` : null].filter(Boolean).map((part, i) => (
           <span key={i}>
             {i ? ' · ' : ''}
             <bdi>{part}</bdi>
@@ -208,6 +212,29 @@ export function OpsFormsTable({
   const when = (iso: string | null) => (iso ? <span className="whitespace-nowrap" suppressHydrationWarning>{formatWhen(iso)}</span> : <span className="text-muted">—</span>)
   const CELLS: Record<OpsColumnKey, (row: OpsFormRow) => React.ReactNode> = {
     customer,
+    quote: (row) =>
+      row.quoteId ? (
+        <a
+          href={fireberryRecordUrl(13, row.quoteId)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            e.stopPropagation()
+            if (openCrmRecord?.(13, row.quoteId!)) e.preventDefault()
+          }}
+          className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline"
+          title="פתיחת הצעת המחיר ב-Fireberry"
+        >
+          <bdi dir="ltr">{row.orderNumber ?? 'הצעת מחיר'}</bdi>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-3.5" aria-hidden="true">
+            <path d="M8 4H4v12h12v-4M11 4h5v5M16 4l-7 7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </a>
+      ) : row.orderNumber ? (
+        <bdi dir="ltr">{row.orderNumber}</bdi>
+      ) : (
+        <span className="text-muted">—</span>
+      ),
     contact: (row) => muted(row.contactName),
     order: (row) => (row.orderNumber ? <bdi dir="ltr">{row.orderNumber}</bdi> : <span className="text-muted">—</span>),
     phone: (row) => (row.phone ? <bdi dir="ltr" className="whitespace-nowrap">{row.phone.replace(/^\+972/, '0')}</bdi> : <span className="text-muted">—</span>),
