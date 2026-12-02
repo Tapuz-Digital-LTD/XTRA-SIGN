@@ -213,7 +213,7 @@ function outcomeOf(a: Attempt): { text: string; tone: 'ok' | 'bad' | 'neutral' }
 const TONE_CLASS = { ok: 'text-green-800', bad: 'text-red-700', neutral: 'text-muted' } as const
 
 function when(iso: string): string {
-  return new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jerusalem' }).format(new Date(iso))
+  return new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso))
 }
 
 export function AttentionDrawer({ doc, open, onClose }: { doc: AttentionDoc | null; open: boolean; onClose: () => void }) {

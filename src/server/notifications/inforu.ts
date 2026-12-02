@@ -144,7 +144,7 @@ export class InforuSmsProvider implements NotificationProvider {
       Data: {
         Message: message.text,
         Recipients: [{ Phone: phone }],
-        Settings: { Sender: process.env.SIGN_SMS_SENDER ?? 'Xtra' },
+        Settings: { Sender: process.env.SIGN_SMS_SENDER ?? 'Xtra', ...(message.deliveryReportUrl ? { DeliveryNotificationUrl: message.deliveryReportUrl } : {}) },
       },
     })
   }

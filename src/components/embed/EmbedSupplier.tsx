@@ -9,6 +9,7 @@ import type { EmbedContext } from '@/lib/embed'
 import type { AgreementStatus } from '@/lib/status'
 import { toIsraeliNationalFormat } from '@/lib/phone'
 import { EmbedFrame } from './EmbedFrame'
+import { OpenDashboard } from './OpenDashboard'
 
 /**
  * Inside a CRM supplier card: send this supplier an agreement to sign, and see
@@ -89,7 +90,10 @@ function SupplierPanel({ recordRef, supplier, templates, documents, context }: P
   return (
     <main className="flex min-h-dvh flex-col gap-4 bg-bg p-4 text-fg">
       <section className="rounded-[var(--radius-card)] border border-line bg-surface p-4">
-        <h1 className="text-lg font-bold">שליחת הסכם לחתימה</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-lg font-bold">שליחת הסכם לחתימה</h1>
+          <OpenDashboard to={`/companies/${supplier.id}`} />
+        </div>
         <p className="mt-1 text-sm text-muted">
           אל {supplier.contactName ? `${supplier.contactName}, ` : ''}
           {supplier.name}

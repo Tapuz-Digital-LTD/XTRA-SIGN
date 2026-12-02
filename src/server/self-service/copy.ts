@@ -17,7 +17,7 @@ export function signingLinkCopy(project: { projectName: string }, _skin: SelfSer
     sms: (name, url, ctx) => renderTemplate(resolveMessage('registration_completed', ctx?.messages?.registration_completed).sms!, { signer_name: name, campaign_name: project.projectName, signing_link: url, organization_name: ctx?.organizationName ?? '' }).text,
     email: async (name, title, url, ctx) => {
       const t = resolveMessage('registration_completed', ctx.messages?.registration_completed)
-      const vars = { signer_name: name, campaign_name: project.projectName, document_name: title, signing_link: url, organization_name: ctx.organizationName, expires_at: ctx.expiresAt ? new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' }).format(ctx.expiresAt) : '' }
+      const vars = { signer_name: name, campaign_name: project.projectName, document_name: title, signing_link: url, organization_name: ctx.organizationName, expires_at: ctx.expiresAt ? new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium' }).format(ctx.expiresAt) : '' }
       return renderEmail(
         renderTemplate(t.email!.subject, vars).text,
         InvitationEmail({

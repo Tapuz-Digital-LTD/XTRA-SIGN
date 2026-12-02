@@ -27,7 +27,7 @@ export type CompanySetupTask = {
   note: string | null
 }
 
-const dayFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dayFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 const button = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold transition disabled:opacity-50'
 
 export function CompanySetupCard({ tasks: served }: { tasks: CompanySetupTask[] }) {

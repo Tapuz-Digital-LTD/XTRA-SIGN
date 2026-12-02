@@ -32,7 +32,7 @@ export async function api<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'PU
 /** The server's own words when it gave any; ours when the request never arrived. */
 export const errorText = (result: ApiResult<unknown>, fallback: string) => result.data?.error?.message ?? (result.status === 0 ? 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.' : fallback)
 
-const dateTime = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+const dateTime = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
 /** Wrapped in a left-to-right isolate, so "3.12.2026, 15:26" keeps its order inside a Hebrew line. */
 export const formatWhen = (iso: string) => `⁦${dateTime.format(new Date(iso))}⁩`
 export const relative = (iso: string) => describeActivity(new Date(iso), null, new Date())

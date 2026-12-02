@@ -4,7 +4,7 @@ import { embedAncestors, embedPanels, isPanelOrigin } from '@/lib/embed'
 import { EMBED_COOKIE, SESSION_COOKIE, getSession, getStaff } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
 import { createUser, deleteUser } from '@/server/users/users'
-import { BINDING_COOKIE, finishHandshake, startHandshake } from '../handshake'
+import { BINDING_COOKIE, finishHandshake, issueDashboardPass, redeemDashboardPass, startHandshake } from '../handshake'
 
 const cookieJar = new Map<string, string>()
 vi.mock('next/headers', () => ({
@@ -209,6 +209,7 @@ describe('the supplier behind a CRM supplier card', () => {
   it('is brought over from the CRM once, from what the CRM says and not what the browser says', async () => {
     const { ensureSupplier, supplierByRecord } = await import('../supplier')
     const { organizationId, userId } = await orgWithUser(mail())
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
     const session = { userId, organizationId, email: 'x@xtra.test', name: 'שירן', isAdmin: false }
     const ref = `CCCCCCCC-${crypto.randomUUID().slice(9).toUpperCase()}`
     let reads = 0
@@ -219,9 +220,15 @@ describe('the supplier behind a CRM supplier card', () => {
     expect(first).toEqual(second)
     expect(reads).toBe(1)
     expect(await supplierByRecord(session, ref)).toMatchObject({ name: 'מלון נוף', contactName: 'אבי', contactEmail: 'avi@hotel.test' })
-    // Another organisation does not see it.
+    // The id in another letter case is the same supplier.
+    expect((await supplierByRecord(session, ref.toLowerCase()))?.id).toBe(first.ok ? first.id : '')
+    // Deleted here, opened again from the CRM card: it comes back instead of failing.
+    await db.update(schema.companies).set({ deletedAt: new Date() }).where(eq(schema.companies.id, first.ok ? first.id : ''))
+    expect(await ensureSupplier(session, ref, {}, crm)).toEqual(first)
+    // Another organisation does not see it, and may not bring suppliers in from this CRM.
     const other = await orgWithUser(mail())
     expect(await supplierByRecord({ ...session, organizationId: other.organizationId }, ref)).toBeNull()
+    expect((await ensureSupplier({ ...session, organizationId: other.organizationId }, ref, {}, crm)).ok).toBe(false)
     expect((await ensureSupplier(session, `DDDDDDDD-${crypto.randomUUID().slice(9).toUpperCase()}`, {}, { isConfigured: () => true, getRecord: async () => null })).ok).toBe(false)
   })
 
@@ -238,5 +245,25 @@ describe('the supplier behind a CRM supplier card', () => {
     expect(isPanelOrigin('https://app.fireberry.com', [], panels)).toBe(false)
     expect(isPanelOrigin('https://*.apps.fireberry.com', exact, panels)).toBe(false)
     expect(isPanelOrigin(`https://1-${id}.apps.fireberry.com.evil.test`, exact, panels)).toBe(false)
+  })
+})
+
+describe('from the CRM to the full dashboard', () => {
+  it('a pass signs the new tab in once, as the same person, and only while they are active', async () => {
+    const { userId } = await orgWithUser(mail())
+    const pass = await issueDashboardPass(userId)
+    expect(await redeemDashboardPass(pass)).toBe(true)
+    expect((await getSession())?.userId).toBe(userId)
+    cookieJar.clear()
+    expect(await redeemDashboardPass(pass)).toBe(false)
+    expect(await redeemDashboardPass('made-up-pass-made-up-pass')).toBe(false)
+    // A sign-in proof is not a pass, even with its nonce in hand.
+    const { nonce } = await startHandshake()
+    expect(await redeemDashboardPass(nonce)).toBe(false)
+
+    const later = await issueDashboardPass(userId)
+    await db.update(schema.users).set({ disabledAt: new Date() }).where(eq(schema.users.id, userId))
+    expect(await redeemDashboardPass(later)).toBe(false)
+    expect(cookieJar.has(SESSION_COOKIE)).toBe(false)
   })
 })

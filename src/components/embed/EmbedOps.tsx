@@ -4,6 +4,7 @@ import { OpsFormsTable } from '@/components/ops-forms/OpsFormsTable'
 import type { OpsFilter } from '@/lib/ops-form'
 import type { OpsFormConfig, OpsFormRow } from '@/server/ops-forms/ops-forms'
 import { EmbedFrame } from './EmbedFrame'
+import { OpenDashboard } from './OpenDashboard'
 
 /**
  * Operations forms inside the CRM: the whole list (the area in the CRM's
@@ -31,7 +32,10 @@ export function EmbedOps({
       {(context) =>
         data ? (
           <main className="min-h-dvh bg-bg p-4">
-            {onRecord ? null : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {onRecord ? <span /> : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
+              <OpenDashboard to="/operations" />
+            </div>
             <OpsFormsTable
               key={openId ?? ''}
               rows={data.rows}

@@ -12,7 +12,7 @@ import { CopyButton } from '@/components/ui/CopyButton'
 type Company = { id: string; name: string; lastSend: { agreementId: string | null; status: string; at: Date } | null }
 type Lead = { id: string; status: string; data: { name?: string | null }; createdAt: Date; agreementId: string | null }
 
-const dateTime = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
+const dateTime = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const number = new Intl.NumberFormat('he-IL')
 
 export function CampaignOverview({

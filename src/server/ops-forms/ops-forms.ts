@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import {
   DEFAULT_QUESTIONS,
   MAX_FILE_BYTES,
@@ -19,17 +19,21 @@ import {
   type OpsFormState,
   type OpsQuestion,
 } from '@/lib/ops-form'
+import { toIsraeliNationalFormat } from '@/lib/phone'
 import { generateToken } from '@/server/auth/tokens'
 import { ForbiddenError, type StaffSession } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
 import { FireberryProvider } from '@/server/crm/fireberry'
+import { crmOrganization } from '@/server/crm/organization'
+import { background } from '@/server/http/background'
 import { publicBaseUrl } from '@/server/http/public-url'
 import { contactPointsOf, normalizeContacts, type ContactPoints } from '@/server/invitations/invitations'
 import { log } from '@/server/log'
 import { brandFor } from '@/server/mail/brand'
 import { renderEmail } from '@/server/mail/render'
 import { NoticeEmail } from '@/server/mail/templates'
-import { dispatch, type DispatchChannel } from '@/server/messaging/dispatch'
+import { dispatch, humanize, type DispatchChannel } from '@/server/messaging/dispatch'
+import { deliveryReportUrl } from '@/server/notifications/delivery-report'
 import { InforuEmailProvider, InforuSmsProvider } from '@/server/notifications/inforu'
 import { getStorage, presignUpload } from '@/server/storage/blob'
 
@@ -113,6 +117,8 @@ export async function createOpsForm(session: StaffSession, input: OpsFormInput):
   const contacts = normalizeContacts({ phones: input.phones ?? [], emails: input.emails ?? [] })
   if (!contacts.ok) return contacts
   const questions = input.questions === undefined ? (await getOpsConfig(session.organizationId)).questions : cleanQuestions(input.questions)
+  // The CRM key is global: only the CRM's own organisation may link a form to a CRM record.
+  const ref = cleanRef(input.externalRef) && (await crmOrganization()) === session.organizationId ? cleanRef(input.externalRef) : null
   if (!questions) return { ok: false, message: 'רשימת השאלות אינה תקינה.' }
   const customerName = text(input.customerName)
   const contactName = text(input.contactName)
@@ -151,13 +157,46 @@ export async function createOpsForm(session: StaffSession, input: OpsFormInput):
         contactName,
         questions,
         autoReminders: input.autoReminders !== false,
-        externalRef: cleanRef(input.externalRef),
+        externalRef: ref,
         createdBy: session.userId,
       })
       .returning({ id: schema.opsForms.id })
     return { ok: true as const, id: form.id, link: linkOf(token) }
   })
+  if (made && ref) await background(() => rememberAccountManager(made.id))
   return made ?? (await already()) ?? { ok: false, message: 'הטופס לא נשמר. נסו שוב.' }
+}
+
+/** The quote's owner in the CRM: the salesperson who manages this customer. Read from the CRM by us, never taken from the browser. */
+export type AccountManager = { name: string; email: string | null }
+type CrmReader = Pick<FireberryProvider, 'isConfigured' | 'getRecord' | 'queryRecords'>
+
+const within = <T,>(ms: number, work: Promise<T>) => Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms))])
+
+export async function rememberAccountManager(formId: string, crm: CrmReader = new FireberryProvider()): Promise<AccountManager | null> {
+  try {
+    const [row] = await getDb().select({ ref: schema.opsForms.externalRef, leadId: schema.opsForms.leadId, data: schema.projectLeads.data }).from(schema.opsForms).innerJoin(schema.projectLeads, eq(schema.projectLeads.id, schema.opsForms.leadId)).where(eq(schema.opsForms.id, formId)).limit(1)
+    if (!row?.ref || !crm.isConfigured()) return null
+    const quote = await within(8000, crm.getRecord(CRM_ORDER_OBJECT, row.ref))
+    const ownerId = quote?.ownerid
+    if (typeof ownerId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(ownerId)) return null
+    const { rows } = await within(8000, crm.queryRecords({ objectType: 9, fields: ['fullname', 'username', 'emailaddress1'], pageNumber: 1, pageSize: 1, query: `(crmuserid = '${ownerId}')` }))
+    const person = rows[0]
+    const email = [person?.emailaddress1, person?.username].find((v): v is string => typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()))
+    const name = typeof person?.fullname === 'string' && person.fullname.trim() ? person.fullname.trim() : typeof quote?.owneridname === 'string' ? quote.owneridname.trim() : null
+    if (!name) return null
+    const manager: AccountManager = { name, email: email?.trim().toLowerCase() ?? null }
+    await getDb().update(schema.projectLeads).set({ data: { ...(row.data as Record<string, unknown>), accountManager: manager } }).where(eq(schema.projectLeads.id, row.leadId))
+    return manager
+  } catch (error) {
+    log.warn('ops form: account manager not read', { formId, error: String(error) })
+    return null
+  }
+}
+
+const managerOf = (data: unknown): AccountManager | null => {
+  const m = (data as { accountManager?: { name?: unknown; email?: unknown } } | null)?.accountManager
+  return m && typeof m.name === 'string' ? { name: m.name, email: typeof m.email === 'string' ? m.email : null } : null
 }
 
 /** A CRM record id: a GUID in Fireberry. Anything else is dropped rather than stored. */
@@ -179,10 +218,23 @@ export async function pushCrmState(formId: string, crm: Pick<FireberryProvider, 
     const sends = await sendsOf([form.leadId])
     const label = STATE_LABELS[opsFormState({ ...form, sentAt: sends.find(delivered)?.sentAt })]
     if (!field || !crm.isConfigured()) return log.info('ops form: crm state not written (not configured)', { formId, label })
-    await crm.updateRecord(CRM_ORDER_OBJECT, form.externalRef, { [field]: label })
+    const written = await within(8000, crm.updateRecord(CRM_ORDER_OBJECT, form.externalRef, { [field]: label }))
+    if (!written) log.warn('ops form: crm refused the state', { formId, label, field })
   } catch (error) {
     log.error('ops form: crm state failed', { formId, error: String(error) })
   }
+}
+
+/** After a WhatsApp send is confirmed or denied: the CRM field follows, when that send belonged to an operations form. */
+export async function pushCrmStateForSend(session: StaffSession, sendId: string): Promise<void> {
+  if (!UUID.test(sendId)) return
+  const [row] = await getDb()
+    .select({ formId: schema.opsForms.id })
+    .from(schema.messageSends)
+    .innerJoin(schema.opsForms, eq(schema.opsForms.leadId, schema.messageSends.leadId))
+    .where(and(eq(schema.messageSends.id, sendId), eq(schema.messageSends.organizationId, session.organizationId)))
+    .limit(1)
+  if (row) await background(() => pushCrmState(row.formId))
 }
 
 async function ownedForm(session: StaffSession, id: string): Promise<Form | null> {
@@ -226,6 +278,8 @@ export type OpsFormRow = {
   note: string | null
   nextReminderAt: string | null
   sentBy: string
+  /** The quote's owner in the CRM, when the form was sent from a quote. */
+  accountManager: string | null
   fileCount: number
   reachable: boolean
 }
@@ -242,11 +296,11 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
   const db = getDb()
   // ponytail: one page of 500, newest first. Add paging when a team passes that.
   const forms = await db
-    .select({ form: schema.opsForms, lead: { phone: schema.projectLeads.phone, email: schema.projectLeads.email }, sender: schema.users.name })
+    .select({ form: schema.opsForms, lead: { phone: schema.projectLeads.phone, email: schema.projectLeads.email, data: schema.projectLeads.data }, sender: schema.users.name })
     .from(schema.opsForms)
     .innerJoin(schema.projectLeads, eq(schema.projectLeads.id, schema.opsForms.leadId))
     .innerJoin(schema.users, eq(schema.users.id, schema.opsForms.createdBy))
-    .where(and(eq(schema.opsForms.organizationId, session.organizationId), isNull(schema.opsForms.archivedAt), externalRef ? eq(schema.opsForms.externalRef, externalRef) : undefined))
+    .where(and(eq(schema.opsForms.organizationId, session.organizationId), isNull(schema.opsForms.archivedAt), externalRef ? sql`lower(${schema.opsForms.externalRef}) = lower(${externalRef})` : undefined))
     .orderBy(desc(schema.opsForms.createdAt))
     .limit(500)
   const ids = forms.map((f) => f.form.id)
@@ -277,10 +331,14 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
       note: describe(form, mine, state),
       nextReminderAt: nextReminderAt(form, mine, reachable)?.toISOString() ?? null,
       sentBy: sender,
+      accountManager: managerOf(lead.data)?.name ?? null,
       fileCount: fileCount.get(form.id) ?? 0,
       reachable,
     })
   }
+  // Forms sent from a quote whose account manager is not known yet: asked for now, shown on the next look.
+  const unknownManagers = forms.filter((f) => f.form.externalRef && !managerOf(f.lead.data)).slice(0, 5)
+  if (unknownManagers.length) await background(() => Promise.all(unknownManagers.map((f) => rememberAccountManager(f.form.id))))
   return { rows, counts }
 }
 
@@ -320,10 +378,11 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
   const timeline: { at: Date; text: string }[] = [{ at: form.createdAt, text: `הטופס נוצר (${sender?.name ?? ''})` }]
   for (const s of sends) {
     const what = s.event === 'ops_form_reminder' ? (isAuto(s) ? 'תזכורת אוטומטית' : 'תזכורת') : 'נשלח'
-    const how = `ב${CHANNEL_WORD[s.channel] ?? s.channel} אל ${s.recipient}`
+    const how = `ב${CHANNEL_WORD[s.channel] ?? s.channel} אל ${s.channel === 'email' ? s.recipient : (toIsraeliNationalFormat(s.recipient) ?? s.recipient)}`
     if (s.channel === 'whatsapp') timeline.push({ at: s.sentAt, text: s.manualState === 'sent' ? `${what} ${how}` : s.manualState === 'not_sent' ? `וואטסאפ נפתח ולא נשלח (${s.recipient})` : `וואטסאפ נפתח לשליחה (${s.recipient})` })
     else if (s.ok) timeline.push({ at: s.sentAt, text: `${what} ${how}` })
-    else if (s.error !== 'reserved') timeline.push({ at: s.sentAt, text: `השליחה ${how} נכשלה` })
+    // The reason, in words: a send that did not arrive must say why on the card, not only in a log.
+    else if (s.error !== 'reserved') timeline.push({ at: s.sentAt, text: `${what} ${how}: לא נמסר. ${humanize(s.error)}` })
   }
   if (form.firstOpenedAt) timeline.push({ at: form.firstOpenedAt, text: 'הלקוח פתח את הטופס' })
   if (form.startedAt) timeline.push({ at: form.startedAt, text: 'הלקוח התחיל למלא' })
@@ -336,6 +395,7 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
   if (form.lastOpenedAt) stamps.push(form.lastOpenedAt.getTime())
   return {
     id: form.id,
+    accountManager: managerOf(lead?.data)?.name ?? null,
     ...shown(form),
     contactName: form.contactName,
     state,
@@ -393,7 +453,7 @@ export async function setHandled(session: StaffSession, id: string, handled: boo
   const form = await ownedForm(session, id)
   if (!form) return false
   await getDb().update(schema.opsForms).set({ handledAt: handled ? new Date() : null, handledBy: handled ? session.userId : null, updatedAt: new Date() }).where(eq(schema.opsForms.id, form.id))
-  await pushCrmState(form.id)
+  await background(() => pushCrmState(form.id))
   return true
 }
 
@@ -403,7 +463,7 @@ export type OpsSendResult =
   | { ok: true; sendId: string; state: string; whatsapp?: { sendId: string; url: string; text: string } }
   | { ok: false; message: string; state: string; retryAfter?: number }
 
-type Provider = (message: { to: string; subject: string | null; body: string; html?: string }) => Promise<{ ok: boolean; providerMessageId: string | null; error?: string }>
+type Provider = (message: { to: string; subject: string | null; body: string; html?: string }, meta?: { sendId: string }) => Promise<{ ok: boolean; providerMessageId: string | null; error?: string }>
 
 export async function sendOpsForm(
   session: StaffSession,
@@ -432,9 +492,9 @@ export async function sendOpsForm(
 
   const send: Provider =
     options.provider ??
-    ((m) =>
+    ((m, meta) =>
       channel === 'sms'
-        ? new InforuSmsProvider().send({ to: m.to, text: m.body, recipientName: form.contactName ?? undefined })
+        ? new InforuSmsProvider().send({ to: m.to, text: m.body, recipientName: form.contactName ?? undefined, deliveryReportUrl: meta ? deliveryReportUrl(meta.sendId) : undefined })
         : new InforuEmailProvider().send({ to: m.to, subject: m.subject ?? '', text: m.body, html: m.html ?? m.body, recipientName: form.contactName ?? undefined }))
 
   const result = await dispatch({
@@ -455,7 +515,7 @@ export async function sendOpsForm(
   }).catch((error) => ({ ok: false as const, state: 'failed' as const, message: error instanceof Error ? error.message : 'השליחה נכשלה.' }))
 
   if (!result.ok) return { ok: false, message: result.message, state: result.state, ...('retryAfter' in result && result.retryAfter ? { retryAfter: result.retryAfter } : {}) }
-  if (!options.reminder) await pushCrmState(form.id)
+  if (!options.reminder) await background(() => pushCrmState(form.id))
   if (channel !== 'whatsapp') return { ok: true, sendId: result.sendId, state: result.state }
   const url = `https://wa.me/${to.replace(/\D/g, '')}?text=${encodeURIComponent(result.body)}`
   return { ok: true, sendId: result.sendId, state: result.state, whatsapp: { sendId: result.sendId, url, text: result.body } }
@@ -473,8 +533,26 @@ export async function runOpsFormCron(now = new Date(), provider?: Provider): Pro
     .from(schema.opsForms)
     .innerJoin(schema.projectLeads, eq(schema.projectLeads.id, schema.opsForms.leadId))
     .innerJoin(schema.users, eq(schema.users.id, schema.opsForms.createdBy))
-    .where(and(isNull(schema.opsForms.archivedAt), isNull(schema.opsForms.handledAt)))
+    .where(
+      and(
+        isNull(schema.opsForms.archivedAt),
+        isNull(schema.opsForms.handledAt),
+        // Only what this run can act on: a form still inside its reminder window, or a correction not yet announced.
+        or(
+          and(isNull(schema.opsForms.submittedAt), eq(schema.opsForms.autoReminders, true), gt(schema.opsForms.createdAt, new Date(now.getTime() - (Math.max(...REMINDER_DAYS) + 3) * DAY))),
+          sql`${schema.opsForms.lastCustomerEditAt} > coalesce(${schema.opsForms.editNotifiedAt}, ${schema.opsForms.submittedAt})`,
+        ),
+      ),
+    )
   const sends = await sendsOf(due.filter((d) => !d.form.submittedAt && d.form.autoReminders).map((d) => d.form.leadId))
+  // Forms sent from a quote before the account manager was known: filled in a few at a time.
+  const unknown = await db
+    .select({ id: schema.opsForms.id })
+    .from(schema.opsForms)
+    .innerJoin(schema.projectLeads, eq(schema.projectLeads.id, schema.opsForms.leadId))
+    .where(and(isNotNull(schema.opsForms.externalRef), isNull(schema.opsForms.archivedAt), sql`${schema.projectLeads.data}->'accountManager' is null`))
+    .limit(20)
+  for (const { id } of unknown) await rememberAccountManager(id)
   let reminders = 0
   let updates = 0
   for (const { form, lead, user } of due) {
@@ -492,8 +570,9 @@ export async function runOpsFormCron(now = new Date(), provider?: Provider): Pro
     const session: StaffSession = { userId: user.id, organizationId: form.organizationId, email: user.email, name: user.name, isAdmin: false }
     for (const channel of ['sms', 'email'] as const) {
       if (!(channel === 'sms' ? lead.phone : lead.email)) continue
-      const sent = await sendOpsForm(session, form.id, channel, { reminder: true, attemptKey: `${AUTO_PREFIX}:${form.id}:${n}:${channel}`, provider })
-      if (sent.ok) reminders++
+      // The day is in the key: a reminder that failed today is tried again tomorrow instead of being replayed as a failure forever.
+      const sent = await sendOpsForm(session, form.id, channel, { reminder: true, attemptKey: `${AUTO_PREFIX}:${form.id}:${n}:${channel}:${now.toISOString().slice(0, 10)}`, provider })
+      if (sent.ok && sent.state !== 'duplicate') reminders++
       else log.warn('ops form: automatic reminder not sent', { formId: form.id, channel, state: sent.state })
     }
   }
@@ -554,7 +633,7 @@ export async function markOpened(token: string): Promise<void> {
   if (!form) return
   const now = new Date()
   await getDb().update(schema.opsForms).set({ firstOpenedAt: form.firstOpenedAt ?? now, lastOpenedAt: now, openCount: sql`${schema.opsForms.openCount} + 1` }).where(eq(schema.opsForms.id, form.id))
-  if (!form.firstOpenedAt) await pushCrmState(form.id)
+  if (!form.firstOpenedAt) await background(() => pushCrmState(form.id))
 }
 
 export type PublicResult = { ok: true } | { ok: false; reason: 'not_found' | 'locked' }
@@ -575,7 +654,7 @@ export async function saveAnswers(token: string, patch: Record<string, unknown>)
     return { ok: true as const, started: !form.startedAt && Object.keys(answers).length > 0 }
   })
   if (!saved.ok) return saved
-  if (saved.started) await pushCrmState(found.id)
+  if (saved.started) await background(() => pushCrmState(found.id))
   return { ok: true }
 }
 
@@ -594,8 +673,9 @@ export async function submitOpsForm(token: string): Promise<{ ok: true } | { ok:
     .set(first ? { submittedAt: now, startedAt: form.startedAt ?? now, updatedAt: now } : { editNotifiedAt: now, updatedAt: now })
     .where(and(eq(schema.opsForms.id, form.id), first ? isNull(schema.opsForms.submittedAt) : sql`${schema.opsForms.editNotifiedAt} is not distinct from ${form.editNotifiedAt}`))
     .returning({ id: schema.opsForms.id })
-  if (claimed.length && first) await pushCrmState(form.id)
-  if (claimed.length) await announce({ ...form, submittedAt: form.submittedAt ?? now }, first ? 'submitted' : 'updated').catch((error) => log.error('ops form: mail failed', { formId: form.id, error: String(error) }))
+  if (claimed.length && first) await background(() => pushCrmState(form.id))
+  // The customer is told "sent" as soon as it is recorded; the emails to the team follow.
+  if (claimed.length) await background(() => announce({ ...form, submittedAt: form.submittedAt ?? now }, first ? 'submitted' : 'updated').catch((error) => log.error('ops form: mail failed', { formId: form.id, error: String(error) })))
   return { ok: true }
 }
 
@@ -612,12 +692,15 @@ async function announce(form: Form, kind: 'submitted' | 'updated'): Promise<void
 
   const questions = visibleQuestions({ ...form, questions: questionsOf(form) })
   const answers = answersOf(form)
-  const [files, config, [sender]] = await Promise.all([
+  const [files, config, [sender], [lead]] = await Promise.all([
     db.select({ fileName: schema.opsFormFiles.fileName }).from(schema.opsFormFiles).where(and(eq(schema.opsFormFiles.formId, form.id), isNull(schema.opsFormFiles.removedAt))),
     getOpsConfig(form.organizationId),
     db.select({ email: schema.users.email, disabledAt: schema.users.disabledAt }).from(schema.users).where(eq(schema.users.id, form.createdBy)).limit(1),
+    db.select({ data: schema.projectLeads.data }).from(schema.projectLeads).where(eq(schema.projectLeads.id, form.leadId)).limit(1),
   ])
-  const recipients = [...new Set([...config.recipients, ...(sender && !sender.disabledAt ? [sender.email.toLowerCase()] : [])])]
+  // The salesperson who owns the quote hears it too; read now if the form was sent before we knew.
+  const manager = managerOf(lead?.data) ?? (form.externalRef ? await rememberAccountManager(form.id) : null)
+  const recipients = [...new Set([...config.recipients, ...(sender && !sender.disabledAt && !sender.email.endsWith('.invalid') ? [sender.email.toLowerCase()] : []), ...(manager?.email ? [manager.email] : [])])]
   if (recipients.length === 0) return
   const facts = [
     ...(customerName ? [{ label: 'לקוח', value: customerName }] : []),
@@ -705,10 +788,12 @@ export async function removeOpsFile(token: string, fileId: string): Promise<Publ
 }
 
 /** Staff only. The public link never gets a file back — only its name. */
-export async function opsFileForDownload(session: StaffSession, formId: string, fileId: string): Promise<{ bytes: Buffer; fileName: string; contentType: string } | null> {
+/** A response body the platform carries in one piece; anything larger is handed to storage directly. */
+export const PROXY_MAX_BYTES = 4 * 1024 * 1024
+
+export async function opsFileForDownload(session: StaffSession, formId: string, fileId: string): Promise<{ storageKey: string; fileName: string; sizeBytes: number } | null> {
   const form = await ownedForm(session, formId)
   if (!form || !UUID.test(fileId)) return null
   const [file] = await getDb().select().from(schema.opsFormFiles).where(and(eq(schema.opsFormFiles.id, fileId), eq(schema.opsFormFiles.formId, form.id), isNull(schema.opsFormFiles.removedAt))).limit(1)
-  if (!file) return null
-  return { bytes: await getStorage().get(file.storageKey), fileName: file.fileName, contentType: file.contentType }
+  return file ? { storageKey: file.storageKey, fileName: file.fileName, sizeBytes: file.sizeBytes } : null
 }

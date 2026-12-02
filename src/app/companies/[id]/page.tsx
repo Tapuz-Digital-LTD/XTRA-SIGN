@@ -252,7 +252,7 @@ export default async function CompanyPage({
               <dt className="text-xs text-muted">סנכרון אחרון</dt>
               <dd className="mt-0.5 text-sm text-fg">
                 {company.crmSyncedAt
-                  ? new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short' }).format(company.crmSyncedAt)
+                  ? new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' }).format(company.crmSyncedAt)
                   : 'טרם סונכרן'}
               </dd>
               <dd className="mt-2"><CrmSyncButton /></dd>

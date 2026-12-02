@@ -47,7 +47,7 @@ export function OpsFormSettings({ config }: { config: OpsFormConfig }) {
         <h2 id="ops-set-mail" className="text-base font-semibold text-fg">
           מי מקבל מייל כשלקוח מסיים
         </h2>
-        <p className="text-sm text-muted">בנוסף, העובד ששלח את הטופס מקבל תמיד.</p>
+        <p className="text-sm text-muted">בנוסף, תמיד מקבלים העובד ששלח את הטופס ומנהל התיק (הבעלים של הצעת המחיר ב-Fireberry, כשהטופס נשלח מהצעת מחיר).</p>
         {recipients.length === 0 ? (
           <p className="mt-2 text-sm text-muted">עוד לא הוספתם כתובות. כרגע רק העובד ששלח מקבל.</p>
         ) : (

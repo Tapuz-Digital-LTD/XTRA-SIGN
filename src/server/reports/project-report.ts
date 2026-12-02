@@ -581,7 +581,7 @@ export async function buildProjectWorkbook(session: StaffSession, projectId: str
     { header: 'זמן עד חתימה', key: 'toSign', width: 14 },
   ]
   sheet.getRow(1).font = { bold: true }
-  const fmt = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })
+  const fmt = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
   for (const r of rows) {
     sheet.addRow({
       createdAt: fmt.format(r.createdAt),

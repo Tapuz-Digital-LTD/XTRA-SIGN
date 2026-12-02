@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useState } from 'react'
+import { useCallback, useDeferredValue, useState } from 'react'
 import { FILTER_LABELS, type OpsFilter } from '@/lib/ops-form'
 import type { OpsFormConfig, OpsFormRow, OpsSendResult } from '@/server/ops-forms/ops-forms'
 import { NewOpsFormDrawer, type OpsPrefill } from './NewOpsFormDrawer'
@@ -44,6 +44,14 @@ export function OpsFormsTable({
   const [newOpen, setNewOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notes, setNotes] = useState<Record<string, { tone: 'ok' | 'error'; text: string }>>({})
+  const [query, setQuery] = useState('')
+  const typed = useDeferredValue(query)
+  // Every word must appear somewhere in the row: customer, order, contact, account manager or sender.
+  const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const shownRows = words.length === 0 ? rows : rows.filter((row) => {
+    const hay = [row.customerName, row.orderNumber, row.contactName, row.accountManager, row.sentBy].filter(Boolean).join(' ').toLowerCase()
+    return words.every((w) => hay.includes(w))
+  })
 
   // Stable closers: the drawer re-takes focus whenever its onClose changes.
   const closeCard = useCallback(() => {
@@ -160,8 +168,28 @@ export function OpsFormsTable({
             {sendButton}
           </div>
 
+          {rows.length > 0 ? (
+            <label className="block">
+              <span className="sr-only">חיפוש טופס</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="חיפוש לפי לקוח, מספר הזמנה, איש קשר או מנהל תיק"
+                className="min-h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-fg outline-none focus:border-brand sm:max-w-md"
+              />
+            </label>
+          ) : null}
+
           {rows.length === 0 ? (
             <p className="rounded-[var(--radius-card)] border border-line bg-surface px-6 py-12 text-center text-sm text-muted">אין טפסים במצב הזה.</p>
+          ) : shownRows.length === 0 ? (
+            <p className="rounded-[var(--radius-card)] border border-line bg-surface px-6 py-12 text-center text-sm text-muted">
+              לא נמצא טופס שמתאים ל&quot;{typed.trim()}&quot;.{' '}
+              <button type="button" onClick={() => setQuery('')} className={textLink}>
+                ניקוי החיפוש
+              </button>
+            </p>
           ) : (
             <>
               {/* Wide screens: the table. */}
@@ -169,7 +197,7 @@ export function OpsFormsTable({
                 <table className="w-full text-start text-sm text-fg">
                   <thead>
                     <tr className="border-b border-line text-xs text-muted">
-                      {['לקוח', 'הזמנה', 'מצב', 'פעילות אחרונה', 'תזכורת הבאה', 'שלח'].map((h) => (
+                      {['לקוח', 'הזמנה', 'מצב', 'פעילות אחרונה', 'תזכורת הבאה', 'מנהל תיק', 'שלח'].map((h) => (
                         <th key={h} scope="col" className="whitespace-nowrap px-4 py-3 text-start font-semibold">
                           {h}
                         </th>
@@ -180,13 +208,14 @@ export function OpsFormsTable({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
-                    {rows.map((row) => (
+                    {shownRows.map((row) => (
                       <tr key={row.id} onClick={() => setCardId(row.id)} className="cursor-pointer align-middle hover:bg-bg">
                         <td className="px-4 py-2">{customer(row)}</td>
                         <td className="px-4 py-2">{order(row)}</td>
                         <td className="px-4 py-2">{state(row)}</td>
                         <td className="px-4 py-2">{activity(row)}</td>
                         <td className="px-4 py-2">{nextReminder(row)}</td>
+                        <td className="px-4 py-2">{row.accountManager ?? <span className="text-muted">—</span>}</td>
                         <td className="px-4 py-2">{row.sentBy}</td>
                         <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}>
                           {action(row)}
@@ -199,7 +228,7 @@ export function OpsFormsTable({
 
               {/* A phone: the same rows, each as a card, so nothing scrolls sideways. */}
               <ul className="flex flex-col gap-3 sm:hidden">
-                {rows.map((row) => (
+                {shownRows.map((row) => (
                   <li key={row.id} className="rounded-[var(--radius-card)] border border-line bg-surface p-4 text-sm text-fg">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">{customer(row)}</div>
@@ -212,6 +241,12 @@ export function OpsFormsTable({
                       <dd>{activity(row)}</dd>
                       <dt className="text-muted">תזכורת הבאה</dt>
                       <dd>{nextReminder(row)}</dd>
+                      {row.accountManager ? (
+                        <>
+                          <dt className="text-muted">מנהל תיק</dt>
+                          <dd>{row.accountManager}</dd>
+                        </>
+                      ) : null}
                       <dt className="text-muted">שלח</dt>
                       <dd>{row.sentBy}</dd>
                     </dl>

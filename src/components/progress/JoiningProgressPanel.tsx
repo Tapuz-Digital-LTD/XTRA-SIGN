@@ -7,7 +7,7 @@ import type { JoiningProgress } from '@/lib/joining-progress'
  * no record is shown as not-yet, never as done — and a sent message is never
  * called delivered.
  */
-const time = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const time = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const TONE: Record<JoiningProgress['tone'], string> = {
   pending: 'border-amber-200 bg-amber-50 text-amber-900',
   success: 'border-green-200 bg-green-50 text-green-900',

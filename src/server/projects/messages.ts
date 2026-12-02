@@ -96,7 +96,7 @@ export async function saveMessageOverride(session: StaffSession, groupId: string
 
 async function variablesFor(session: StaffSession, group: NonNullable<Awaited<ReturnType<typeof ownedGroup>>>, leadId: string | null): Promise<Variables> {
   const [org] = await getDb().select({ name: schema.organizations.name, email: schema.organizations.email, phone: schema.organizations.phone }).from(schema.organizations).where(eq(schema.organizations.id, session.organizationId)).limit(1)
-  const day = (d: Date | null) => (d ? new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' }).format(d) : '')
+  const day = (d: Date | null) => (d ? new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium' }).format(d) : '')
   const base: Variables = {
     ...SAMPLE_VARIABLES,
     campaign_name: group.name,

@@ -23,6 +23,13 @@ export type OpsQuestion = {
 }
 
 export type ChoiceAnswer = { value: string; other?: string }
+/** The banner sizes a customer who designs their own needs, in pixels (width × height). */
+export const BANNER_SIZES = [
+  { label: 'מובייל', width: 1125, height: 420 },
+  { label: 'מייל', width: 600, height: 273 },
+  { label: 'באנר אתר', width: 1920, height: 273 },
+] as const
+
 export type BannersAnswer = { needed: 'yes' | 'no'; maker?: 'xtra' | 'customer' }
 export type OpsAnswers = Record<string, unknown>
 

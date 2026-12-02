@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { createSession } from '@/server/auth/session'
 import { generateToken, hashToken } from '@/server/auth/tokens'
 import { FireberryProvider } from '@/server/crm/fireberry'
+import { crmOrganization } from '@/server/crm/organization'
 import { getDb, schema } from '@/server/db'
 import { log } from '@/server/log'
 import { wasDeleted } from '@/server/users/users'
@@ -96,12 +97,6 @@ async function whoWrote(crm: Crm, objectType: number, nonce: string): Promise<Cr
   return why
 }
 
-/** The one organisation the CRM key belongs to. Named explicitly once there is more than one. */
-async function crmOrganization(): Promise<string | null> {
-  if (process.env.FIREBERRY_SIGN_ORGANIZATION_ID) return process.env.FIREBERRY_SIGN_ORGANIZATION_ID
-  const rows = await getDb().select({ id: schema.organizations.id }).from(schema.organizations).limit(2)
-  return rows.length === 1 ? rows[0].id : null
-}
 
 /**
  * The XTRA Sign account of a CRM person: theirs if their email already has
@@ -176,4 +171,40 @@ export async function finishHandshake(nonce: unknown, claimed: { name?: unknown;
   if (!account) return refuse('no_account', { crmUser: person.id })
   await createSession(account.id, 'embed')
   return { ok: true }
+}
+
+// ── from the CRM to the full dashboard ─────────────────────────────────────
+
+const PASS_TTL_MS = 60 * 1000
+const PASS_PREFIX = 'user:'
+
+/**
+ * A one-time pass from the CRM panel to the full dashboard in its own tab.
+ *
+ * Inside the CRM the person is signed in by the panel's own session, which a
+ * new tab cannot see (it lives only inside the CRM's frame). So the panel asks
+ * for a pass — one use, one minute, kept only as a hash — and the new tab
+ * trades it for an ordinary dashboard session. Stored with the sign-in
+ * proofs: same shape, a different prefix, never accepted as the other.
+ */
+export async function issueDashboardPass(userId: string): Promise<string> {
+  const token = generateToken()
+  await getDb().insert(schema.embedHandshakes).values({ nonceHash: hashToken(`pass:${token}`), bindingHash: `${PASS_PREFIX}${userId}`, expiresAt: new Date(Date.now() + PASS_TTL_MS) })
+  return token
+}
+
+export async function redeemDashboardPass(token: unknown): Promise<boolean> {
+  if (typeof token !== 'string' || !NONCE.test(token)) return false
+  const db = getDb()
+  const [row] = await db
+    .update(schema.embedHandshakes)
+    .set({ consumedAt: new Date() })
+    .where(and(eq(schema.embedHandshakes.nonceHash, hashToken(`pass:${token}`)), isNull(schema.embedHandshakes.consumedAt), gt(schema.embedHandshakes.expiresAt, new Date())))
+    .returning({ binding: schema.embedHandshakes.bindingHash })
+  if (!row?.binding.startsWith(PASS_PREFIX)) return false
+  const userId = row.binding.slice(PASS_PREFIX.length)
+  const [user] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.id, userId), isNull(schema.users.disabledAt))).limit(1)
+  if (!user) return false
+  await createSession(user.id, 'web')
+  return true
 }

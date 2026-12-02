@@ -65,7 +65,7 @@ export default async function DocumentPage({ params, searchParams }: { params: P
     Boolean((await getCompany(session, doc.company.id))?.crmRecordId)
   const crmAlreadyUploaded = crmReady ? await wasUploadedToCrm(doc.id) : false
 
-  const expiryFormatter = new Intl.DateTimeFormat('he-IL', {
+  const expiryFormatter = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem',
     day: 'numeric',
     month: 'short',
     year: 'numeric',

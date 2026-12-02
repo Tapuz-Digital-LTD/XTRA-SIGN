@@ -64,7 +64,7 @@ function describe(number: string | null, total: number | null, createdOn: string
   if (createdOn) {
     const date = new Date(createdOn)
     if (!Number.isNaN(date.getTime())) {
-      parts.push(new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date))
+      parts.push(new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date))
     }
   }
   return parts.join(' · ')
@@ -251,7 +251,7 @@ function formatValue(value: unknown, field?: string): string {
   if (iso) {
     const date = new Date(text)
     if (!Number.isNaN(date.getTime())) {
-      return new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
+      return new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)
     }
   }
   return text

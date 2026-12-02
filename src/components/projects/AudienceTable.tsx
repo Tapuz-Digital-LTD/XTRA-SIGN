@@ -38,8 +38,8 @@ const STATUS: Record<AudienceRow['status'], { label: string; cls: string }> = {
 }
 const CHANNEL_WORD: Record<string, string> = { sms: 'SMS', email: 'מייל', whatsapp: 'WhatsApp' }
 const EVENT_WORD: Record<string, string> = { invitation: 'הזמנה', reminder: 'תזכורת', signed_confirmation: 'עותק חתום', registration_completed: 'קישור לחתימה', distribution: 'הפצה', test: 'בדיקה' }
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const dayFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const dayFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short' })
 const bigButton = 'inline-flex min-h-12 items-center justify-center rounded-xl px-4 text-base font-semibold transition disabled:opacity-50'
 
 export function AudienceTable({ projectId, rows, counts, view, q, askKind, dueToday, global = false, basePath, extraParams, hideViews = false, stuck = null, extraColumns = [], calls = [] }: { projectId: string; rows: AudienceRow[]; counts: Record<AudienceView, number>; view: AudienceView; q: string; askKind: boolean; dueToday: number; /** The organisation-wide tracking screen: a campaign column, no invite button. */ global?: boolean; basePath?: string; extraParams?: Record<string, string>; /** The campaign page draws its own view chips above the table. */ hideViews?: boolean; /** Opened from a number on the statistics screen: which question, and the way back to everyone. */ stuck?: { key: string; label: string; href: string } | null; /** The form answers this campaign chose to show beside the name (JoiningColumns). */ extraColumns?: FormColumn[]; /** The versions of the campaign's call page, offered in the invitation dialog when there is more than one. */ calls?: { key: string; label: string; hint: string }[] }) {

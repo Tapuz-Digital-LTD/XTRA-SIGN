@@ -13,6 +13,7 @@ import {
   type ChoiceAnswer,
   type OpsAnswers,
   type OpsQuestion,
+  BANNER_SIZES,
 } from '@/lib/ops-form'
 import type { PublicOpsForm } from '@/server/ops-forms/ops-forms'
 import { DatePicker } from './DatePicker'
@@ -41,7 +42,7 @@ const Check = () => (
   </svg>
 )
 
-export function CustomerForm({ token, initial }: { token: string; initial: PublicOpsForm }) {
+export function CustomerForm({ token, initial, preview = false }: { token: string; initial: PublicOpsForm; /** Staff looking at the customer's page: nothing is saved, nothing counts as the customer's. */ preview?: boolean }) {
   const api = `/api/public/ops-forms/${token}`
   const questions = initial.questions
   const [answers, setAnswers] = useState<OpsAnswers>(initial.answers ?? {})
@@ -103,6 +104,7 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
 
   const change = (id: string, value: unknown) => {
     setAnswers((current) => ({ ...current, [id]: value }))
+    if (preview) return
     pending.current[id] = value === undefined || value === '' ? null : value
     setSave('saving')
     if (timer.current) clearTimeout(timer.current)
@@ -110,8 +112,8 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
   }
 
   useEffect(() => {
-    // Counted here, in a person's browser — a link scanner fetches the page and never runs this.
-    void call(`${api}/opened`, 'POST')
+    // Counted here, in a person's browser — a link scanner fetches the page and never runs this. A staff preview is not the customer.
+    if (!preview) void call(`${api}/opened`, 'POST')
     // Closing the tab mid-word: `keepalive` lets this last save outlive the page.
     const leave = () => {
       if (Object.keys(pending.current).length === 0) return
@@ -121,7 +123,7 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
     }
     window.addEventListener('pagehide', leave)
     return () => window.removeEventListener('pagehide', leave)
-  }, [api, flush])
+  }, [api, flush, preview])
 
   const missing = missingAnswers(questions, answers)
   const firstName = initial.customerName ?? initial.contactName
@@ -129,6 +131,7 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
   // ── files ──
   const picker = useRef<HTMLInputElement>(null)
   const addFiles = async (list: FileList | File[]) => {
+    if (preview) return
     let room = MAX_FILES - files.length - uploads.filter((u) => !u.error).length
     for (const file of Array.from(list)) {
       const key = crypto.randomUUID()
@@ -169,6 +172,7 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
   // ── send ──
   const send = async () => {
     setSendError(null)
+    if (preview) return setSendError('זו תצוגה של עובד, ולכן שום דבר לא נשלח.')
     if (missing.length) {
       setShowMissing(true)
       document.getElementById(`xo-q-${missing[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -302,10 +306,22 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
                 <label><input type="radio" name={`${id}-maker`} checked={a.maker === 'xtra'} onChange={() => change(q.id, { needed: 'yes', maker: 'xtra' })} /><span>XTRA מכינה</span></label>
                 <label><input type="radio" name={`${id}-maker`} checked={a.maker === 'customer'} onChange={() => change(q.id, { needed: 'yes', maker: 'customer' })} /><span>אנחנו מכינים</span></label>
               </div>
-              {a.maker ? (
-                <p className="xo-note">
-                  {a.maker === 'xtra' ? 'מעולה. צרפו למטה את הלוגו שלכם, ונשלח לכם את הבאנרים לאישור.' : 'מעולה. צרפו את הבאנרים למטה. אם אתם צריכים את המידות, כתבו לנו בהערות.'}
-                </p>
+              {a.maker === 'xtra' ? <p className="xo-note">מעולה. צרפו למטה את הלוגו שלכם, ונשלח לכם את הבאנרים לאישור.</p> : null}
+              {a.maker === 'customer' ? (
+                <div className="xo-note">
+                  <p className="xo-sizes-title">מעולה. אלה המידות, בפיקסלים (רוחב × גובה):</p>
+                  <ul className="xo-sizes">
+                    {BANNER_SIZES.map((size) => (
+                      <li key={size.label}>
+                        <span>{size.label}</span>
+                        <bdi dir="ltr">
+                          {size.width} × {size.height}
+                        </bdi>
+                      </li>
+                    ))}
+                  </ul>
+                  <p>צרפו את הבאנרים למטה, בקבצים.</p>
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -384,6 +400,11 @@ export function CustomerForm({ token, initial }: { token: string; initial: Publi
         <p className="xo-sub">כדי שנכין את ההזמנה שלכם בדיוק כמו שאתם רוצים. מה שתמלאו נשמר לבד, ואפשר לחזור לקישור הזה מתי שנוח.</p>
         {order}
       </div>
+      {preview ? (
+        <div className="xo-notice" role="status">
+          <b>תצוגה של עובד.</b> כך הלקוח רואה את הטופס. מה שתקלידו כאן לא נשמר, לא נשלח ולא נספר כפתיחה של הלקוח.
+        </div>
+      ) : null}
       {submitted ? (
         <div className="xo-notice" role="status">
           <b>הפרטים כבר נשלחו ל־XTRA.</b>

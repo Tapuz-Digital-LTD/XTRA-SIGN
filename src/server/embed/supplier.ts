@@ -1,7 +1,8 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { normalizeIsraeliPhone } from '@/lib/phone'
 import type { StaffSession } from '@/server/auth/session'
 import { FireberryProvider } from '@/server/crm/fireberry'
+import { crmOrganization } from '@/server/crm/organization'
 import { getDb, schema } from '@/server/db'
 import { log } from '@/server/log'
 
@@ -21,7 +22,8 @@ export async function supplierByRecord(session: StaffSession, ref: string) {
   const [row] = await getDb()
     .select({ id: c.id, name: c.name, contactName: c.contactName, contactPhone: c.contactPhone, contactEmail: c.contactEmail })
     .from(c)
-    .where(and(eq(c.organizationId, session.organizationId), eq(c.crmObjectType, SUPPLIER_OBJECT), eq(c.crmRecordId, ref), isNull(c.deletedAt)))
+    // The nightly import stores the id as the CRM gave it; the panel may send it in another letter case.
+    .where(and(eq(c.organizationId, session.organizationId), eq(c.crmObjectType, SUPPLIER_OBJECT), sql`lower(${c.crmRecordId}) = lower(${ref})`, isNull(c.deletedAt)))
     .limit(1)
   return row ?? null
 }
@@ -31,6 +33,16 @@ export type SupplierClaim = { name?: unknown; contactName?: unknown; phone?: unk
 export async function ensureSupplier(session: StaffSession, ref: string, claimed: SupplierClaim = {}, crm: Pick<FireberryProvider, 'isConfigured' | 'getRecord'> = new FireberryProvider()): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   const existing = await supplierByRecord(session, ref)
   if (existing) return { ok: true, id: existing.id }
+  // The CRM key is global: only the CRM's own organisation may bring suppliers in from it.
+  if ((await crmOrganization()) !== session.organizationId) return { ok: false, message: 'הארגון הזה אינו מחובר ל-Fireberry.' }
+  // A supplier deleted here and opened again from its CRM card comes back, rather than colliding with its own old row.
+  const c = schema.companies
+  const [deleted] = await getDb()
+    .update(c)
+    .set({ deletedAt: null })
+    .where(and(eq(c.organizationId, session.organizationId), eq(c.crmObjectType, SUPPLIER_OBJECT), sql`lower(${c.crmRecordId}) = lower(${ref})`))
+    .returning({ id: c.id })
+  if (deleted) return { ok: true, id: deleted.id }
 
   let values: { name: string | null; taxId?: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null }
   if (crm.isConfigured()) {

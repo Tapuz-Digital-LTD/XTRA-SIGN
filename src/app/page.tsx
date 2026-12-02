@@ -13,7 +13,7 @@ import { listTemplates } from '@/server/templates/templates'
  * that can act on it.
  */
 
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /** Audit event names in the words the screen uses. */
 const ACTIVITY_TEXT: Record<string, string> = {

@@ -36,7 +36,7 @@ const SOURCE_LABELS: Record<string, string> = {
   api: 'API',
 }
 
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export function LeadsPanel({ projectId, leads }: { projectId: string; leads: LeadItem[] }) {
   const [removing, setRemoving] = useState<string | null>(null)

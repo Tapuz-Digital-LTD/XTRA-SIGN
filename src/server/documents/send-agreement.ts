@@ -115,7 +115,7 @@ export const REMINDER_LINK_COPY: LinkCopy = {
 }
 
 function formatDay(date: Date): string {
-  return new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeZone: 'Asia/Jerusalem' }).format(date)
+  return new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium' }).format(date)
 }
 
 /** The organization behind an agreement, and the colours its mail wears. */
