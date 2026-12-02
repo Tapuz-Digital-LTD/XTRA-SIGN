@@ -330,10 +330,17 @@ export function OpsFormsTable({
             <p className="rounded-[var(--radius-card)] border border-line bg-surface px-6 py-12 text-center text-sm text-muted">אין טפסים במצב הזה.</p>
           ) : shownRows.length === 0 ? (
             <p className="rounded-[var(--radius-card)] border border-line bg-surface px-6 py-12 text-center text-sm text-muted">
-              לא נמצא טופס שמתאים ל&quot;{typed.trim()}&quot;.{' '}
-              <button type="button" onClick={() => setQuery('')} className={textLink}>
-                ניקוי החיפוש
-              </button>
+              {words.length ? (
+                <>
+                  לא נמצא טופס שמתאים ל&quot;{typed.trim()}&quot;.{' '}
+                  <button type="button" onClick={() => setQuery('')} className={textLink}>
+                    ניקוי החיפוש
+                  </button>
+                </>
+              ) : (
+                // The view's own filters match nothing yet: not a failed search, so it is not worded as one.
+                <>אין כרגע טפסים בתצוגה הזו. טופס יופיע כאן ברגע שיתאים למסננים שלה.</>
+              )}
             </p>
           ) : record ? (
             // Inside one quote: a line per form, the few things that matter at a glance; the rest is one click away.
