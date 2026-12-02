@@ -14,7 +14,7 @@ import { EMBED_MESSAGES, isPanelOrigin, type EmbedContext } from '@/lib/embed'
 export type EmbedState =
   | { status: 'waiting' }
   | { status: 'connecting' }
-  | { status: 'ready'; context: EmbedContext }
+  | { status: 'ready'; context: EmbedContext; panelOrigin: string }
   | { status: 'failed'; message: string }
 
 const NO_PANEL = 'העמוד הזה נפתח מתוך Fireberry.'
@@ -35,7 +35,7 @@ export function useEmbed({ signedIn, origins, panels, retried }: { signedIn: boo
       const data = event.data as { type?: string; context?: EmbedContext; ok?: boolean; error?: string } | null
       if (data?.type === EMBED_MESSAGES.context && data.context && !context.current) {
         context.current = data.context
-        if (signedIn) return setState({ status: 'ready', context: data.context })
+        if (signedIn) return setState({ status: 'ready', context: data.context, panelOrigin: event.origin })
         setState({ status: 'connecting' })
         try {
           const started = await post({ step: 'start' })

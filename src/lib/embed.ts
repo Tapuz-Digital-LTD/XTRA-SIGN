@@ -57,12 +57,19 @@ export const EMBED_MESSAGES = {
   prove: 'xtra-sign:prove',
   /** panel → frame: the nonce is written (or could not be). */
   proved: 'xtra-sign:proved',
+  /** frame → panel: "take the CRM to this record" (when the panel says it can). */
+  navigate: 'xtra-sign:navigate',
 } as const
+
+/** A record's page in the CRM, for when the panel cannot take the CRM there itself (outside it, or an older panel). */
+export const fireberryRecordUrl = (objectType: number, id: string) => `https://app.fireberry.com/app/record/${objectType}/${encodeURIComponent(id)}`
 
 export type EmbedContext = {
   recordId: string | null
   objectType: number | null
   userName: string | null
+  /** The panel can move the CRM to another record without reloading it. */
+  canNavigate?: boolean
   /** Dev stand-in only: who the harness says is signed in. Ignored where the CRM can be asked. */
   userEmail?: string | null
   /** Dev stand-in only: what the demo page says the supplier card holds. Where the CRM can be asked, the server reads the card itself. */

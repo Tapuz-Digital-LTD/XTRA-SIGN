@@ -38,6 +38,8 @@ mountPanel(document.getElementById('root'), import.meta.env.VITE_SIGN_URL, {
     const prefill = recordId && objectType === QUOTE ? await quotePrefill(recordId).catch(() => undefined) : undefined
     return { recordId, objectType, userName: user?.fullName ?? null, prefill }
   },
+  /** A record in the CRM, opened in place: the CRM's own navigation, no reload. */
+  navigate: (objectType, recordId) => client.system.navigation.goToRecord(objectType, recordId),
   /** XTRA Sign's nonce, written as a record of our own small object. The CRM stamps it with who is signed in; that stamp is the proof. */
   async prove(objectType, nonce) {
     if (!objectType) return { ok: false, error: 'missing_object' }

@@ -305,6 +305,8 @@ export type OpsFormRow = {
   /** For filtering by who prepares the banners. */
   bannersMaker: 'xtra' | 'customer' | 'no' | 'unset'
   stageId: string | null
+  /** The Fireberry quote the form was sent from, to link back to it. */
+  quoteId: string | null
   createdAt: string
   submittedAt: string | null
   phone: string | null
@@ -394,6 +396,7 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
       banners: answerText(form, 'banners'),
       bannersMaker: makerOf(answersOf(form).banners),
       stageId: stage?.stageId ?? null,
+      quoteId: form.externalRef,
       createdAt: form.createdAt.toISOString(),
       submittedAt: form.submittedAt?.toISOString() ?? null,
       phone: lead.phone,
@@ -489,6 +492,7 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
     eventType: answerText(form, 'event_type'),
     banners: answerText(form, 'banners'),
     bannersMaker: makerOf(answers.banners),
+    quoteId: form.externalRef,
     createdAt: form.createdAt.toISOString(),
     submittedAt: form.submittedAt?.toISOString() ?? null,
     phone: points.phones[0] ?? null,
