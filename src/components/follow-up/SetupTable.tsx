@@ -63,7 +63,7 @@ const TONE: Record<string, string> = {
   done: 'border-green-200 bg-green-50 text-green-900',
   not_needed: 'border-line bg-bg text-muted',
 }
-const dayFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dayFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 const bigButton = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold transition disabled:opacity-50'
 const primary = `${bigButton} bg-brand text-white hover:opacity-90`
 const secondary = `${bigButton} border border-line bg-surface text-fg hover:border-brand`

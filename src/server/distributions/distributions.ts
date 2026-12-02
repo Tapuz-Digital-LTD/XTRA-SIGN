@@ -276,8 +276,8 @@ export async function sendDistribution(
     campaign_name: group.name,
     campaign_url: url,
     distribution_name: dist.name,
-    campaign_start: group.startsAt ? group.startsAt.toLocaleDateString('he-IL') : '',
-    campaign_end: group.endsAt ? group.endsAt.toLocaleDateString('he-IL') : '',
+    campaign_start: group.startsAt ? group.startsAt.toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' }) : '',
+    campaign_end: group.endsAt ? group.endsAt.toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' }) : '',
   }
 
   const record = async (input: { channel: DistributionChannel; recipient: string; subject: string | null; body: string; vars: Variables; result: DeliveryResult; isTest: boolean }) => {

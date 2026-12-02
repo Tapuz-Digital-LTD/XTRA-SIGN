@@ -47,7 +47,7 @@ import { authorizeTemplateAccess, listTemplates, templateRoles } from '@/server/
 
 type Tab = CampaignTab
 
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 export default async function ProjectPage({
   params,

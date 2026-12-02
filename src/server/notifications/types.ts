@@ -21,6 +21,8 @@ export type OutboundMessage = {
   replyTo?: string
   /** Email only. */
   fromName?: string
+  /** SMS only: where InforU reports what became of the message (see delivery-report.ts). */
+  deliveryReportUrl?: string
   /** Email only. Sent base64-encoded, the way the provider documents. */
   attachments?: { name: string; contentType: string; data: Buffer }[]
 }

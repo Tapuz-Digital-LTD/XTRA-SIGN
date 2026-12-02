@@ -40,5 +40,5 @@ main.innerHTML =
 
 mountPanel(document.getElementById('root'), import.meta.env.VITE_SIGN_URL, {
   context: () => ({ userName: 'שירן (הדמיה)', userEmail: 'dev-admin@example.test', recordId: null, objectType: null, ...(view === 'quote' ? QUOTE : view === 'supplier' ? SUPPLIER : {}) }),
-  prove: () => true,
+  prove: () => ({ ok: true }),
 })

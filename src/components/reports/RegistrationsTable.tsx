@@ -30,8 +30,8 @@ import type { TaskSummary } from '@/server/follow-up/labels'
 
 type Row = ProjectReportData['registrations'][number]
 
-const dateTime = new Intl.DateTimeFormat('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
-const longDateTime = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })
+const dateTime = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const longDateTime = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' })
 const number = new Intl.NumberFormat('he-IL')
 
 const TONE: Record<Row['statusTone'], string> = {

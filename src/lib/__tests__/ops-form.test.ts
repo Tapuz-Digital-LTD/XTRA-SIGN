@@ -9,11 +9,10 @@ import {
   missingAnswers,
   opsFormState,
   progressOf,
-  visibleQuestions,
-} from '../ops-form'
+  visibleQuestions, hoursOf, cleanStages, currentStage, filterOf } from '../ops-form'
 
 const form = (over: Partial<Parameters<typeof visibleQuestions>[0]> = {}) => ({ customerName: 'אלקטרה', orderNumber: '48213', questions: DEFAULT_QUESTIONS, ...over })
-const full = { event_type: { value: 'פסח' }, distribution_date: '2027-04-01', greeting: 'חג שמח', banners: { needed: 'no' } }
+const full = { event_type: { value: 'פסח' }, distribution_date: { date: '2027-04-01', hour: '11:00' }, greeting: 'חג שמח', banners: { needed: 'no' } }
 
 describe('the state is read off the timestamps', () => {
   const t = new Date()
@@ -66,7 +65,7 @@ describe('what is still missing', () => {
 describe('saving answers', () => {
   const qs = visibleQuestions(form())
   it('merges per question and leaves the others alone', () => {
-    expect(mergeAnswers(qs, { greeting: 'א' }, { distribution_date: '2027-04-01' })).toEqual({ greeting: 'א', distribution_date: '2027-04-01' })
+    expect(mergeAnswers(qs, { greeting: 'א' }, { distribution_date: { date: '2027-04-01' } })).toEqual({ greeting: 'א', distribution_date: { date: '2027-04-01' } })
   })
   it('drops a question that is not on this form — the locked details included', () => {
     expect(mergeAnswers(qs, {}, { customerName: 'חברה אחרת', nope: 'x' })).toEqual({})
@@ -92,6 +91,7 @@ describe('answers in words', () => {
     expect(formatAnswer(q('banners'), { needed: 'yes', maker: 'customer' })).toBe('כן, הלקוח מכין')
     expect(formatAnswer(q('banners'), { needed: 'no' })).toBe('לא צריך')
     expect(formatAnswer(q('distribution_date'), '2027-09-14')).toBe('14.9.2027')
+    expect(formatAnswer(q('distribution_date'), { date: '2027-09-14', hour: '11:00' })).toBe('14.9.2027 בשעה 11:00')
     expect(formatAnswer(q('greeting'), undefined)).toBe('')
   })
 })
@@ -118,5 +118,36 @@ describe('files a customer may attach', () => {
   it('takes artwork, documents and sheets; refuses programs', () => {
     for (const ok of ['logo.PNG', 'עובדים.xlsx', 'banner.psd', 'brand.pdf', 'a.zip']) expect(fileAllowed(ok)).toBe(true)
     for (const bad of ['run.exe', 'x.js', 'page.html', 'noext', 'a.svg']) expect(fileAllowed(bad)).toBe(false)
+  })
+})
+
+describe('the distribution time', () => {
+  const q = { ...DEFAULT_QUESTIONS.find((x) => x.id === 'distribution_date')! }
+  it('offers round hours from 10:00 to 16:00 only', () => {
+    expect(hoursOf(q)).toEqual(['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'])
+    expect(mergeAnswers([q], {}, { distribution_date: { date: '2027-04-01', hour: '09:00' } })).toEqual({ distribution_date: { date: '2027-04-01' } })
+    expect(mergeAnswers([q], {}, { distribution_date: { date: '2027-04-01', hour: '10:30' } })).toEqual({ distribution_date: { date: '2027-04-01' } })
+    expect(mergeAnswers([q], {}, { distribution_date: { hour: '16:00' } })).toEqual({ distribution_date: { hour: '16:00' } })
+  })
+  it('is answered only with both the day and the hour; an old date-only question still takes a plain date', () => {
+    expect(missingAnswers([q], { distribution_date: { date: '2027-04-01' } })).toEqual(['distribution_date'])
+    expect(missingAnswers([q], { distribution_date: { date: '2027-04-01', hour: '12:00' } })).toEqual([])
+    const old = { ...q, hours: undefined }
+    expect(missingAnswers([old], { distribution_date: '2027-04-01' })).toEqual([])
+  })
+})
+
+describe("the team's stages", () => {
+  it('keeps names, drops duplicates and blanks, and caps the list', () => {
+    expect(cleanStages([{ id: 'visuals', label: ' נראות נשלחה ' }, { label: 'אושר' }])?.map((s) => s.label)).toEqual(['נראות נשלחה', 'אושר'])
+    expect(cleanStages([{ label: 'א' }, { label: 'א' }])).toBeNull()
+    expect(cleanStages([{ label: '' }])).toBeNull()
+    expect(cleanStages(Array.from({ length: 11 }, (_, i) => ({ label: `שלב ${i}` })))).toBeNull()
+  })
+  it('the current stage is the last mark; going back clears it', () => {
+    expect(currentStage([{ stageId: 'visuals', label: 'נראות נשלחה', at: '', by: null }])?.label).toBe('נראות נשלחה')
+    expect(currentStage([{ stageId: 'visuals', label: 'x', at: '', by: null }, { stageId: null, label: null, at: '', by: null }])).toBeNull()
+    expect(filterOf('submitted', true)).toBe('working')
+    expect(filterOf('handled', true)).toBe('handled')
   })
 })

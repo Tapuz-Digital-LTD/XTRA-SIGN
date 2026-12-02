@@ -7,7 +7,7 @@ import { getOpsConfig, listOpsForms } from '@/server/ops-forms/ops-forms'
 
 export const dynamic = 'force-dynamic'
 
-const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'handled']
+const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'working', 'handled']
 
 /** Operations forms: what customers fill in after a deal closes, and where each form stands. */
 export default async function OperationsPage({ searchParams }: { searchParams: Promise<{ filter?: string | string[]; form?: string | string[] }> }) {

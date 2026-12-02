@@ -2,8 +2,8 @@ import type { FieldMeta, ReportRow } from '@/server/reports/engine/types'
 
 export type Cell = ReportRow['cells'][string]
 
-const dateTime = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-const dateOnly = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateTime = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const dateOnly = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** A cell as text — what a card, a drawer and a title all use. */
 export function cellText(field: FieldMeta | undefined, value: Cell): string {

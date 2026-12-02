@@ -2,7 +2,7 @@ import { StatusBadge } from '@/components/StatusBadge'
 import type { DocumentListItem } from '@/server/documents/queries'
 
 /** Dates render on the server in a fixed locale so the markup is stable. */
-const formatter = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const formatter = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 export function DocumentRow({ document: doc }: { document: DocumentListItem }) {
   const recipient = [doc.recipientName, doc.recipientCompany].filter(Boolean).join(' · ')

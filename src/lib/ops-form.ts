@@ -18,12 +18,30 @@ export type OpsQuestion = {
   allowOther?: boolean
   /** text / textarea */
   maxLength?: number
+  /** date: also ask for a round hour in this range, e.g. [10, 16] */
+  hours?: [number, number]
   /** Added by staff, not one of the built-in questions. */
   custom?: boolean
 }
 
 export type ChoiceAnswer = { value: string; other?: string }
+/** The banner sizes a customer who designs their own needs, in pixels (width × height). */
+export const BANNER_SIZES = [
+  { label: 'מובייל', width: 1125, height: 420 },
+  { label: 'מייל', width: 600, height: 273 },
+  { label: 'באנר אתר', width: 1920, height: 273 },
+] as const
+
 export type BannersAnswer = { needed: 'yes' | 'no'; maker?: 'xtra' | 'customer' }
+/** A date answer: a plain 'YYYY-MM-DD', or with the hour when the question asks for one. */
+export type DateAnswer = string | { date?: string; hour?: string }
+export const DISTRIBUTION_HOURS: [number, number] = [10, 16]
+
+export const dateOf = (answer: unknown): string | null => (typeof answer === 'string' ? answer : typeof (answer as { date?: unknown } | null)?.date === 'string' ? (answer as { date: string }).date : null)
+export const hourOf = (answer: unknown): string | null => (typeof (answer as { hour?: unknown } | null)?.hour === 'string' ? (answer as { hour: string }).hour : null)
+/** The round hours a date question offers, as 'HH:00'. */
+export const hoursOf = (question: Pick<OpsQuestion, 'hours'>): string[] =>
+  question.hours ? Array.from({ length: question.hours[1] - question.hours[0] + 1 }, (_, i) => `${String(question.hours![0] + i).padStart(2, '0')}:00`) : []
 export type OpsAnswers = Record<string, unknown>
 
 export const OTHER = 'אחר'
@@ -43,7 +61,7 @@ export const DEFAULT_QUESTIONS: OpsQuestion[] = [
     allowOther: true,
     options: ['ראש השנה', 'פסח', 'חנוכה', 'פורים', 'יום הולדת', 'יום האישה', 'אירוע חברה', 'תודה והוקרה'],
   },
-  { id: 'distribution_date', type: 'date', label: 'מתי להפיץ?', help: 'התאריך שבו העובדים יקבלו את השי.', required: true, enabled: true },
+  { id: 'distribution_date', type: 'date', label: 'מתי להפיץ?', help: 'היום והשעה שבהם העובדים יקבלו את השי. אפשר לבחור שעה בין 10:00 ל-16:00.', required: true, enabled: true, hours: DISTRIBUTION_HOURS },
   {
     id: 'greeting',
     type: 'textarea',
@@ -98,8 +116,15 @@ function cleanAnswer(question: OpsQuestion, raw: unknown): unknown {
       const text = raw.trim().slice(0, question.maxLength ?? (question.type === 'text' ? TEXT_LIMIT : AREA_LIMIT))
       return text === '' ? undefined : text
     }
-    case 'date':
-      return typeof raw === 'string' && realDate(raw) ? raw : undefined
+    case 'date': {
+      if (!question.hours) return typeof raw === 'string' && realDate(raw) ? raw : undefined
+      // With an hour: either half may arrive first, and either alone is kept.
+      const date = dateOf(raw)
+      const hour = hourOf(raw)
+      const okDate = date && realDate(date) ? date : undefined
+      const okHour = hour && hoursOf(question).includes(hour) ? hour : undefined
+      return okDate || okHour ? { ...(okDate ? { date: okDate } : {}), ...(okHour ? { hour: okHour } : {}) } : undefined
+    }
     case 'choice': {
       const value = (raw as ChoiceAnswer | null)?.value
       if (typeof value !== 'string') return undefined
@@ -146,6 +171,7 @@ function answered(question: OpsQuestion, answer: unknown): boolean {
     const a = answer as BannersAnswer
     return a.needed === 'no' || (a.needed === 'yes' && Boolean(a.maker))
   }
+  if (question.type === 'date' && question.hours) return Boolean(dateOf(answer) && hourOf(answer))
   return true
 }
 
@@ -175,7 +201,11 @@ export function formatAnswer(question: OpsQuestion, answer: unknown): string {
     if (a.needed === 'no') return 'לא צריך'
     return a.maker === 'xtra' ? 'כן, XTRA מכינה' : a.maker === 'customer' ? 'כן, הלקוח מכין' : 'כן'
   }
-  if (question.type === 'date') return typeof answer === 'string' ? formatDate(answer) : ''
+  if (question.type === 'date') {
+    const date = dateOf(answer)
+    const hour = hourOf(answer)
+    return [date ? formatDate(date) : '', hour ? `בשעה ${hour}` : ''].filter(Boolean).join(' ')
+  }
   return typeof answer === 'string' ? answer : ''
 }
 
@@ -189,7 +219,35 @@ export const STATE_LABELS: Record<OpsFormState, string> = {
   opened: 'נפתח',
   filling: 'במילוי',
   submitted: 'הושלם',
-  handled: 'טופל',
+  handled: 'סיום תפעול',
+}
+
+/**
+ * The stages the team marks after the customer is done, in order, between
+ * "הושלם" and "טופל" ("נראות נשלחה", …). Each organisation edits its own list.
+ * A form keeps the history of what was marked; its current stage is the last.
+ */
+export type OpsStage = { id: string; label: string }
+export type StageMark = { stageId: string | null; label: string | null; at: string; by: string | null }
+export const DEFAULT_STAGES: OpsStage[] = [{ id: 'visuals', label: 'נראות נשלחה' }]
+export const MAX_STAGES = 10
+
+export function currentStage(history: unknown): StageMark | null {
+  const list = Array.isArray(history) ? (history as StageMark[]) : []
+  const last = list.at(-1)
+  return last?.stageId ? last : null
+}
+
+export function cleanStages(raw: unknown): OpsStage[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_STAGES) return null
+  const out: OpsStage[] = []
+  for (const item of raw as Record<string, unknown>[]) {
+    const label = typeof item?.label === 'string' ? item.label.trim().slice(0, 40) : ''
+    if (!label || out.some((s) => s.label === label)) return null
+    const id = typeof item.id === 'string' && /^[a-z0-9_]{2,40}$/.test(item.id) && !out.some((s) => s.id === item.id) ? item.id : `s_${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`
+    out.push({ id, label })
+  }
+  return out
 }
 
 type Stamp = Date | string | null | undefined
@@ -202,10 +260,13 @@ export function opsFormState(t: { sentAt?: Stamp; firstOpenedAt?: Stamp; started
   return 'draft'
 }
 
-export type OpsFilter = 'all' | 'waiting' | 'submitted' | 'handled'
-export const FILTER_LABELS: Record<OpsFilter, string> = { all: 'הכול', waiting: 'מחכים ללקוח', submitted: 'הושלמו, מחכים לנו', handled: 'טופלו' }
-export function filterOf(state: OpsFormState): Exclude<OpsFilter, 'all'> {
-  return state === 'handled' ? 'handled' : state === 'submitted' ? 'submitted' : 'waiting'
+export type OpsFilter = 'all' | 'waiting' | 'submitted' | 'working' | 'handled'
+export const FILTER_LABELS: Record<OpsFilter, string> = { all: 'הכול', waiting: 'מחכים ללקוח', submitted: 'הושלמו, מחכים לנו', working: 'בתפעול', handled: 'הסתיימו' }
+/** `inStage`: the team has marked one of its own stages on the form. */
+export function filterOf(state: OpsFormState, inStage = false): Exclude<OpsFilter, 'all'> {
+  if (state === 'handled') return 'handled'
+  if (inStage) return 'working'
+  return state === 'submitted' ? 'submitted' : 'waiting'
 }
 
 // ── the questions staff may save ─────────────────────────────────────────
@@ -237,6 +298,8 @@ export function cleanQuestions(raw: unknown): OpsQuestion[] | null {
       question.allowOther = item.allowOther === true
     }
     if ((type === 'text' || type === 'textarea') && typeof item.maxLength === 'number' && item.maxLength > 0) question.maxLength = Math.min(Math.floor(item.maxLength), AREA_LIMIT)
+    const hours = item.hours as unknown
+    if (type === 'date' && Array.isArray(hours) && hours.length === 2 && hours.every((h) => Number.isInteger(h) && h >= 0 && h <= 23) && hours[0] <= hours[1]) question.hours = [hours[0], hours[1]]
     out.push(question)
   }
   return out

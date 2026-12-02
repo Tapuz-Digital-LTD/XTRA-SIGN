@@ -5,7 +5,7 @@ import type { SavedReport } from '@/server/reports/engine/types'
 import { Dialog } from './Dialog'
 import { api, btnLink, btnPrimary, btnSecondary, fieldClass } from './shared'
 
-const updatedAt = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const updatedAt = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 /**
  * The reports people kept: mine, and the ones shared with the team. Open,

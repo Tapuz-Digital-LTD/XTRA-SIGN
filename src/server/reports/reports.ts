@@ -191,7 +191,7 @@ export async function buildReportWorkbook(session: StaffSession, filters: Report
   ]
   sheet.getRow(1).font = { bold: true }
 
-  const dateFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+  const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
   for (const row of rows) {
     sheet.addRow({
       title: row.title,

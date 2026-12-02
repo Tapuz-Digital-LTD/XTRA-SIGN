@@ -55,7 +55,8 @@ export type DispatchInput = {
   to?: string | null
   render: () => Promise<RenderedMessage>
   /** Absent for WhatsApp. */
-  send?: (message: RenderedMessage) => Promise<ProviderResult>
+  /** `sendId` is the row this send is recorded under: SMS senders give it to the provider for the delivery report. */
+  send?: (message: RenderedMessage, meta: { sendId: string }) => Promise<ProviderResult>
 }
 
 export type DispatchState = 'sent' | 'opened' | 'duplicate' | 'failed' | 'not_eligible' | 'suppressed' | 'cooldown' | 'rate_limited' | 'forbidden'
@@ -214,7 +215,7 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
 
   let result: ProviderResult
   try {
-    result = await input.send(rendered)
+    result = await input.send(rendered, { sendId })
   } catch (error) {
     result = { ok: false, providerMessageId: null, error: error instanceof Error ? error.message : String(error) }
   }
@@ -232,6 +233,9 @@ export async function dispatch(input: DispatchInput): Promise<DispatchResult> {
 
 export function humanize(error: string | null | undefined): string {
   if (!error || error === RESERVED || error === ABANDONED) return 'השליחה לא הושלמה. נסו שוב בעוד רגע.'
+  // The carrier's or InforU's word after the message was accepted (delivery-report.ts).
+  if (error.startsWith('not_delivered:-4')) return 'ספק ההודעות חסם את ההודעה. לרוב זה מספר שביקש בעבר להסיר אותו מהודעות של XTRA.'
+  if (error.startsWith('not_delivered:')) return 'ההודעה לא הגיעה לטלפון (כבוי, לא זמין, או חוסם הודעות משולחים לא מוכרים).'
   if (/mailing list|invalid|not valid|address/i.test(error)) return 'הכתובת לא התקבלה אצל ספק ההודעות. בדקו את הפרטים ונסו שוב.'
   if (/credentials|missing|SIGN_LOG_NOTIFICATIONS/i.test(error)) return 'שירות ההודעות אינו מוגדר בסביבה הזו, ההודעה נרשמה בלבד.'
   return 'השליחה נכשלה. נסו שוב בעוד רגע.'

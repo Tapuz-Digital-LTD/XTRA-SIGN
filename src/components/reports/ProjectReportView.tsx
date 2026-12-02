@@ -26,8 +26,8 @@ export type ProjectReportData = Omit<ProjectReport, 'trafficSince' | 'registrati
 
 type Values = { from?: string; to?: string; status?: string; source?: string; call?: string; range?: string }
 
-const dateOnly = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', timeZone: 'Asia/Jerusalem' })
-const longDate = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jerusalem' })
+const dateOnly = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short' })
+const longDate = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'long', year: 'numeric' })
 const number = new Intl.NumberFormat('he-IL')
 
 const card = 'rounded-[var(--radius-card)] border border-line bg-surface'

@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { ReportKpis, ReportRow } from '@/server/reports/reports'
 
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 /**
  * The whole reports story: a date range, five numbers, the rows behind them,
@@ -249,7 +249,7 @@ function StatusChart({ kpis }: { kpis: ReportKpis }) {
   )
 }
 
-const weekFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short' })
+const weekFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short' })
 
 /** Signed per week — one series, one axis, thin rounded columns. */
 function ProgressChart({ series }: { series: { week: Date; signed: number }[] }) {

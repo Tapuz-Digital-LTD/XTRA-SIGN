@@ -1,10 +1,11 @@
 import { and, eq } from 'drizzle-orm'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_QUESTIONS } from '@/lib/ops-form'
 import type { StaffSession } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
 import { listGroups } from '@/server/groups/groups'
 import { fakeStorage } from '@/test/fake-storage'
+import { getStorage } from '@/server/storage/blob'
 import {
   adoptOpsFile,
   createOpsForm,
@@ -15,12 +16,14 @@ import {
   opsFileForDownload,
   presignOpsFile,
   publicOpsForm,
+  rememberAccountManager,
   removeOpsFile,
   runOpsFormCron,
   saveAnswers,
   saveOpsConfig,
   sendOpsForm,
   setHandled,
+  setStage,
   submitOpsForm,
   updateOpsForm,
 } from '../ops-forms'
@@ -33,7 +36,7 @@ const provider = async (m: { to: string; body: string }) => {
   return { ok: true, providerMessageId: `p-${delivered.length}` }
 }
 const key = () => `k-${crypto.randomUUID()}`
-const complete = { event_type: { value: 'פסח' }, distribution_date: '2027-04-01', greeting: 'חג שמח', banners: { needed: 'yes', maker: 'xtra' } }
+const complete = { event_type: { value: 'פסח' }, distribution_date: { date: '2027-04-01', hour: '11:00' }, greeting: 'חג שמח', banners: { needed: 'yes', maker: 'xtra' } }
 
 async function team(admin = false): Promise<StaffSession> {
   const [org] = await db.insert(schema.organizations).values({ name: `Ops ${crypto.randomUUID().slice(0, 8)}` }).returning({ id: schema.organizations.id })
@@ -231,6 +234,22 @@ describe('automatic reminders', () => {
     expect(await reminders()).toBe(2)
   })
 
+  it('a reminder the provider refused is tried again the next day', async () => {
+    const own = await team()
+    const created = await createOpsForm(own, { customerName: 'נסיון', phones: ['050-7000012'] })
+    if (!created.ok) throw new Error(created.message)
+    await sendOpsForm(own, created.id, 'sms', { attemptKey: key(), provider })
+    const lead = (await db.select({ leadId: schema.opsForms.leadId }).from(schema.opsForms).where(eq(schema.opsForms.id, created.id)))[0].leadId
+    const sentAt = new Date(Date.now() - 2 * DAY - 60_000)
+    await db.update(schema.messageSends).set({ sentAt }).where(eq(schema.messageSends.leadId, lead))
+    const refusing = async () => ({ ok: false, providerMessageId: null, error: 'InforU StatusId=0 down' })
+    await runOpsFormCron(new Date(sentAt.getTime() + 2 * DAY + 1000), refusing)
+    const ok = async () => (await db.select({ ok: schema.messageSends.ok }).from(schema.messageSends).where(and(eq(schema.messageSends.leadId, lead), eq(schema.messageSends.event, 'ops_form_reminder')))).filter((r) => r.ok).length
+    expect(await ok()).toBe(0)
+    expect((await runOpsFormCron(new Date(sentAt.getTime() + 3 * DAY + 1000), provider)).reminders).toBe(1)
+    expect(await ok()).toBe(1)
+  })
+
   it('none for a form that is in, switched off, or never sent', async () => {
     const own = await team()
     const make = async (phone: string, extra = {}) => {
@@ -267,8 +286,8 @@ describe('files', () => {
     expect(await stateOf(f.id)).toBe('filling')
 
     const file = await opsFileForDownload(session, f.id, up.file.id)
-    expect(file).toMatchObject({ fileName: 'logo.png', contentType: 'image/png' })
-    expect(file!.bytes.toString()).toBe('file-bytes')
+    expect(file).toMatchObject({ fileName: 'logo.png', sizeBytes: 1200 })
+    expect((await getStorage().get(file!.storageKey)).toString()).toBe('file-bytes')
     expect(await opsFileForDownload(await team(), f.id, up.file.id)).toBeNull()
 
     expect(await removeOpsFile(f.token, up.file.id)).toEqual({ ok: true })
@@ -305,10 +324,25 @@ describe('files', () => {
 
 describe('a form sent from a CRM record', () => {
   const REF = 'ABCDEF12-0000-4000-8000-00000000AB01'
-  it('is found by that record, inside its own organisation only', async () => {
+  beforeAll(() => {
+    process.env.FIREBERRY_SIGN_ORGANIZATION_ID = session.organizationId
+  })
+  afterAll(() => {
+    delete process.env.FIREBERRY_SIGN_ORGANIZATION_ID
+  })
+
+  it('is linked only by the CRM\'s own organisation', async () => {
+    const other = await team()
+    const made = await createOpsForm(other, { customerName: 'זר', phones: ['050-7000009'], externalRef: REF })
+    expect(made.ok).toBe(true)
+    const [row] = await db.select({ ref: schema.opsForms.externalRef }).from(schema.opsForms).where(eq(schema.opsForms.id, made.ok ? made.id : ''))
+    expect(row.ref).toBeNull()
+  })
+
+  it('is found by that record whatever the letter case, inside its own organisation only', async () => {
     const f = await newForm({ externalRef: REF.toLowerCase() })
     await newForm({ externalRef: 'drop table' })
-    const mine = await listOpsForms(session, 'all', REF)
+    const mine = await listOpsForms(session, 'all', REF.toLowerCase())
     expect(mine.rows.map((r) => r.id)).toEqual([f.id])
     expect((await listOpsForms(await team(), 'all', REF)).rows).toEqual([])
   })
@@ -330,5 +364,61 @@ describe('a form sent from a CRM record', () => {
     } finally {
       delete process.env.FIREBERRY_OPS_STATUS_FIELD
     }
+  })
+})
+
+describe('the account manager', () => {
+  it('is read from the quote in the CRM and shown on the list and the card', async () => {
+    const own = await team()
+    process.env.FIREBERRY_SIGN_ORGANIZATION_ID = own.organizationId
+    try {
+      const made = await createOpsForm(own, { customerName: 'עם מנהל', phones: ['050-7000013'], externalRef: 'ABCDEF12-0000-4000-8000-00000000AB09' })
+      if (!made.ok) throw new Error(made.message)
+      const crm = {
+        isConfigured: () => true,
+        getRecord: async () => ({ ownerid: '11111111-2222-3333-4444-555555555555', owneridname: 'בר' }),
+        queryRecords: async () => ({ rows: [{ fullname: 'בר שמיר', username: 'BAR@xtra.co.il', emailaddress1: null }], isLastPage: true }),
+      }
+      expect(await rememberAccountManager(made.id, crm)).toEqual({ name: 'בר שמיר', email: 'bar@xtra.co.il' })
+      expect((await listOpsForms(own)).rows.find((r) => r.id === made.id)?.accountManager).toBe('בר שמיר')
+      expect((await getOpsForm(own, made.id))?.accountManager).toBe('בר שמיר')
+      // A CRM that does not answer leaves the form as it was.
+      expect(await rememberAccountManager(made.id, { ...crm, getRecord: async () => Promise.reject(new Error('down')) })).toBeNull()
+    } finally {
+      delete process.env.FIREBERRY_SIGN_ORGANIZATION_ID
+    }
+  })
+})
+
+describe("the team's stages on a form", () => {
+  it('marks a stage after the customer is done, shows it, filters by it, keeps the history, and finishing ends it', async () => {
+    const own = await team(true)
+    const made = await createOpsForm(own, { customerName: 'שלבים', phones: ['050-7000014'] })
+    if (!made.ok) throw new Error(made.message)
+    const token = made.link.split('/o/')[1]
+    await sendOpsForm(own, made.id, 'sms', { attemptKey: key(), provider })
+    await saveAnswers(token, complete)
+    await submitOpsForm(token)
+
+    expect(await setStage(own, made.id, 'no-such-stage')).toMatchObject({ ok: false })
+    expect(await setStage(own, made.id, 'visuals')).toEqual({ ok: true })
+    const { rows, counts } = await listOpsForms(own, 'working')
+    expect(rows.map((r) => r.id)).toEqual([made.id])
+    expect(rows[0]).toMatchObject({ stage: 'נראות נשלחה', distribution: { date: '2027-04-01', hour: '11:00' }, eventType: 'פסח' })
+    expect(counts.working).toBe(1)
+    // Still open to the customer: only finishing locks it.
+    expect(await saveAnswers(token, { greeting: 'תיקון' })).toEqual({ ok: true })
+
+    const card = (await getOpsForm(own, made.id))!
+    expect(card.stageId).toBe('visuals')
+    expect(card.timeline.map((t) => t.text)).toContain('שלב: נראות נשלחה (מיכל)')
+
+    expect(await setHandled(own, made.id, true)).toBe(true)
+    expect((await getOpsForm(own, made.id))!).toMatchObject({ state: 'handled', stage: null })
+    expect(await setStage(own, made.id, 'visuals')).toMatchObject({ ok: false })
+
+    // The organisation's own list, saved in the settings.
+    expect(await saveOpsConfig(own, { questions: DEFAULT_QUESTIONS, recipients: [], stages: [{ id: 'visuals', label: 'נראות נשלחה' }, { label: 'הלקוח אישר' }] })).toEqual({ ok: true })
+    expect((await getOpsForm(own, made.id))!.stages.map((s) => s.label)).toEqual(['נראות נשלחה', 'הלקוח אישר'])
   })
 })

@@ -16,6 +16,7 @@ import { cancelAgreement } from '@/server/documents/lifecycle'
 import { brandFor } from '@/server/mail/brand'
 import { renderEmail } from '@/server/mail/render'
 import { InvitationEmail } from '@/server/mail/templates'
+import { deliveryReportUrl } from '@/server/notifications/delivery-report'
 import { InforuEmailProvider, InforuSmsProvider } from '@/server/notifications/inforu'
 import { dispatch, humanize } from '@/server/messaging/dispatch'
 import { summarizeTask, type TaskSummary } from '@/server/follow-up/labels'
@@ -380,9 +381,9 @@ export async function sendInvitation(session: StaffSession, leadId: string, chan
       if (!rendered.email) throw new Error('לקמפיין אין נוסח אימייל להזמנה.')
       return { to: target.to ?? lead.email!, subject: rendered.email.subject, body: rendered.email.text, html: rendered.email.html, variables: rendered.vars }
     },
-    send: (message) =>
+    send: (message, meta) =>
       channel === 'sms'
-        ? new InforuSmsProvider().send({ to: message.to, text: message.body, recipientName: nameOf(lead.data) })
+        ? new InforuSmsProvider().send({ to: message.to, text: message.body, recipientName: nameOf(lead.data), deliveryReportUrl: deliveryReportUrl(meta.sendId) })
         : new InforuEmailProvider().send({ to: message.to, subject: message.subject ?? '', text: message.body, html: message.html ?? message.body, recipientName: nameOf(lead.data) }),
   }).catch((error): DispatchResultLike => ({ ok: false, state: 'failed', message: error instanceof Error ? error.message : 'השליחה נכשלה.' }))
   if (!result.ok) return { ok: false, message: result.message, state: result.state, retryAfter: result.retryAfter }

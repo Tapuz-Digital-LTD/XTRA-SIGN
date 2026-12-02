@@ -43,8 +43,9 @@ export function mountPanel(root, signUrl, crm) {
         const reply = (message) => frame.contentWindow?.postMessage(message, origin)
         if (event.data?.type === MESSAGES.ready) reply({ type: MESSAGES.context, context })
         if (event.data?.type === MESSAGES.prove && typeof event.data.nonce === 'string') {
-          const ok = await Promise.resolve(crm.prove(event.data.objectType, event.data.nonce)).catch(() => false)
-          reply({ type: MESSAGES.proved, ok })
+          const proof = await Promise.resolve(crm.prove(event.data.objectType, event.data.nonce)).catch((error) => ({ ok: false, error: String(error?.message ?? error).slice(0, 200) }))
+          const ok = proof === true || proof?.ok === true
+          reply({ type: MESSAGES.proved, ok, error: ok ? undefined : proof?.error })
         }
       }
       window.addEventListener('message', onMessage)

@@ -11,8 +11,9 @@ import './xtra.css'
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'XTRA · פרטים להזמנה', robots: { index: false, follow: false } }
 
-export default async function OpsFormPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function OpsFormPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ preview?: string | string[] }> }) {
   const { token } = await params
+  const preview = (await searchParams).preview === '1'
   const form = await publicOpsForm(token)
 
   // One page for a mistyped link and for a link that never existed: nothing is given away.
@@ -31,5 +32,5 @@ export default async function OpsFormPage({ params }: { params: Promise<{ token:
     )
   }
 
-  return <CustomerForm token={token} initial={form} />
+  return <CustomerForm token={token} initial={form} preview={preview} />
 }

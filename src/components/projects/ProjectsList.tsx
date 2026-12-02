@@ -31,7 +31,7 @@ export type ProjectRow = {
   archived: boolean
 }
 
-const dateFormat = new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateFormat = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', year: 'numeric' })
 
 function statusChip(project: ProjectRow) {
   const now = Date.now()

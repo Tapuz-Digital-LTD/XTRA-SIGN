@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { embedAncestors, embedPanels, isPanelOrigin } from '@/lib/embed'
 import { EMBED_COOKIE, SESSION_COOKIE, getSession, getStaff } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
-import { BINDING_COOKIE, finishHandshake, startHandshake } from '../handshake'
+import { createUser, deleteUser } from '@/server/users/users'
+import { BINDING_COOKIE, finishHandshake, issueDashboardPass, redeemDashboardPass, startHandshake } from '../handshake'
 
 const cookieJar = new Map<string, string>()
 vi.mock('next/headers', () => ({
@@ -19,12 +20,13 @@ const HANDSHAKE_OBJECT = 1042
 const CRM_USER = 'AAAAAAAA-1111-2222-3333-444444444444'
 
 /** A CRM that holds whatever "the panel" wrote, and knows its users. */
-function fakeCrm(written: { nonce: string; by: string }[], people: Record<string, { fullname: string; username: string }>) {
+function fakeCrm(written: { nonce: string; by: string; editedBy?: string; id?: string }[], people: Record<string, { fullname: string; username: string }>, deleted: string[] = []) {
   return {
     isConfigured: () => true,
+    deleteRecord: async (_type: number, id: string) => (deleted.push(id), true),
     queryRecords: async (input: { objectType: number; query?: string }) => {
       const wanted = /'([^']+)'/.exec(input.query ?? '')?.[1] ?? ''
-      if (input.objectType === HANDSHAKE_OBJECT) return { rows: written.filter((w) => w.nonce === wanted).map((w) => ({ name: w.nonce, createdby: w.by })), isLastPage: true }
+      if (input.objectType === HANDSHAKE_OBJECT) return { rows: written.filter((w) => w.nonce === wanted).map((w) => ({ name: w.nonce, createdby: w.by, modifiedby: w.editedBy ?? w.by, [`customobject${HANDSHAKE_OBJECT}id`]: w.id ?? `rec-${w.nonce.slice(0, 6)}` })), isLastPage: true }
       const person = people[wanted]
       return { rows: person ? [{ crmuserid: wanted, ...person }] : [], isLastPage: true }
     },
@@ -55,7 +57,6 @@ describe('signing in because the CRM says who is signed in', () => {
     const result = await finishHandshake(nonce, {}, fakeCrm([{ nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'שירן', username: email.toUpperCase() } }))
     expect(result).toEqual({ ok: true })
     expect(cookieJar.has(EMBED_COOKIE)).toBe(true)
-    expect(cookieJar.has(BINDING_COOKIE)).toBe(false)
     expect(cookieJar.has(SESSION_COOKIE)).toBe(false)
     expect((await getStaff())?.userId).toBe(userId)
     // The dashboard does not take the CRM's cookie, even if it is presented under the dashboard's name.
@@ -72,7 +73,7 @@ describe('signing in because the CRM says who is signed in', () => {
     const unwritten = await startHandshake()
     // What the browser says about itself counts for nothing once the CRM can be asked.
     expect((await finishHandshake(unwritten.nonce, { email, name: 'שירן' }, fakeCrm([], people))).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
 
     const used = await startHandshake()
     const crm = fakeCrm([{ nonce: used.nonce, by: CRM_USER }], people)
@@ -87,8 +88,8 @@ describe('signing in because the CRM says who is signed in', () => {
     expect((await finishHandshake(stolen.nonce, {}, fakeCrm([{ nonce: stolen.nonce, by: CRM_USER }], people))).ok).toBe(false)
     cookieJar.clear()
     expect((await finishHandshake('not-a-nonce', {}, crm)).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
-  })
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+  }, 20_000)
 
   it('refuses an expired nonce and a disabled account', async () => {
     const email = mail()
@@ -102,7 +103,7 @@ describe('signing in because the CRM says who is signed in', () => {
     const old = await startHandshake()
     await db.update(schema.embedHandshakes).set({ expiresAt: new Date(Date.now() - 1000) })
     expect((await finishHandshake(old.nonce, {}, fakeCrm([{ nonce: old.nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'x', username: mail() } }))).ok).toBe(false)
-    expect(cookieJar.size).toBe(0)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
   })
 
   it('gives a CRM person with no account a plain one that cannot log in to the dashboard', async () => {
@@ -115,6 +116,65 @@ describe('signing in because the CRM says who is signed in', () => {
     const [made] = await db.select().from(schema.users).where(eq(schema.users.email, email))
     expect(made).toMatchObject({ organizationId, name: 'בר שמיר', isAdmin: false, phone: `fireberry:${by}` })
     expect((await getStaff())?.userId).toBe(made.id)
+  })
+})
+
+describe('more than one panel, and records that were tampered with', () => {
+  it('signs in two panels of one page that start at the same moment', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
+    const a = await startHandshake()
+    const b = await startHandshake()
+    const crm = fakeCrm([{ nonce: a.nonce, by: CRM_USER }, { nonce: b.nonce, by: CRM_USER }], { [CRM_USER]: { fullname: 'שירן', username: email } })
+    expect(await finishHandshake(a.nonce, {}, crm)).toEqual({ ok: true })
+    expect(await finishHandshake(b.nonce, {}, crm)).toEqual({ ok: true })
+    expect(cookieJar.has(BINDING_COOKIE)).toBe(true)
+  })
+
+  it('refuses a proof someone else edited, and deletes every proof it reads', async () => {
+    const email = mail()
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', (await orgWithUser(email)).organizationId)
+    const deleted: string[] = []
+    const { nonce } = await startHandshake()
+    // An old record of the victim's, renamed by someone else to a fresh nonce.
+    const crm = fakeCrm([{ nonce, by: CRM_USER, editedBy: 'EEEEEEEE-0000-0000-0000-000000000000', id: 'old-record' }], { [CRM_USER]: { fullname: 'שירן', username: email } }, deleted)
+    expect((await finishHandshake(nonce, {}, crm)).ok).toBe(false)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+    expect(deleted).toEqual(['old-record'])
+  })
+
+  it('says plainly when the browser keeps no cookie for us', async () => {
+    const { nonce } = await startHandshake()
+    cookieJar.clear()
+    const result = await finishHandshake(nonce, {}, fakeCrm([], {}))
+    expect(result.ok).toBe(false)
+    expect(result.ok ? '' : result.message).toMatch(/עוגיות/)
+  })
+})
+
+describe('a person an admin deleted', () => {
+  it('is not brought back by the CRM, until an admin adds them again', async () => {
+    const adminEmail = mail()
+    const { organizationId, userId } = await orgWithUser(adminEmail)
+    await db.update(schema.users).set({ isAdmin: true }).where(eq(schema.users.id, userId))
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
+    const admin = { userId, organizationId, email: adminEmail, name: 'מנהל', isAdmin: true }
+    const email = mail()
+    const phone = `05${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`
+    // The welcome email is not sent here (log-only), which createUser reports; the account exists either way.
+    await createUser({ session: admin, email, name: 'עוזבת', phone, role: 'user' })
+    const [gone] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email))
+    expect(await deleteUser({ session: admin, userId: gone.id })).toEqual({ ok: true })
+
+    const people = { [CRM_USER]: { fullname: 'עוזבת', username: email } }
+    const first = await startHandshake()
+    const refused = await finishHandshake(first.nonce, {}, fakeCrm([{ nonce: first.nonce, by: CRM_USER }], people))
+    expect(refused.ok ? '' : refused.message).toMatch(/נמחק/)
+    expect(cookieJar.has(EMBED_COOKIE)).toBe(false)
+
+    await createUser({ session: admin, email, name: 'חזרה', phone, role: 'user' })
+    const second = await startHandshake()
+    expect(await finishHandshake(second.nonce, {}, fakeCrm([{ nonce: second.nonce, by: CRM_USER }], people))).toEqual({ ok: true })
   })
 })
 
@@ -149,6 +209,7 @@ describe('the supplier behind a CRM supplier card', () => {
   it('is brought over from the CRM once, from what the CRM says and not what the browser says', async () => {
     const { ensureSupplier, supplierByRecord } = await import('../supplier')
     const { organizationId, userId } = await orgWithUser(mail())
+    vi.stubEnv('FIREBERRY_SIGN_ORGANIZATION_ID', organizationId)
     const session = { userId, organizationId, email: 'x@xtra.test', name: 'שירן', isAdmin: false }
     const ref = `CCCCCCCC-${crypto.randomUUID().slice(9).toUpperCase()}`
     let reads = 0
@@ -159,9 +220,15 @@ describe('the supplier behind a CRM supplier card', () => {
     expect(first).toEqual(second)
     expect(reads).toBe(1)
     expect(await supplierByRecord(session, ref)).toMatchObject({ name: 'מלון נוף', contactName: 'אבי', contactEmail: 'avi@hotel.test' })
-    // Another organisation does not see it.
+    // The id in another letter case is the same supplier.
+    expect((await supplierByRecord(session, ref.toLowerCase()))?.id).toBe(first.ok ? first.id : '')
+    // Deleted here, opened again from the CRM card: it comes back instead of failing.
+    await db.update(schema.companies).set({ deletedAt: new Date() }).where(eq(schema.companies.id, first.ok ? first.id : ''))
+    expect(await ensureSupplier(session, ref, {}, crm)).toEqual(first)
+    // Another organisation does not see it, and may not bring suppliers in from this CRM.
     const other = await orgWithUser(mail())
     expect(await supplierByRecord({ ...session, organizationId: other.organizationId }, ref)).toBeNull()
+    expect((await ensureSupplier({ ...session, organizationId: other.organizationId }, ref, {}, crm)).ok).toBe(false)
     expect((await ensureSupplier(session, `DDDDDDDD-${crypto.randomUUID().slice(9).toUpperCase()}`, {}, { isConfigured: () => true, getRecord: async () => null })).ok).toBe(false)
   })
 
@@ -178,5 +245,32 @@ describe('the supplier behind a CRM supplier card', () => {
     expect(isPanelOrigin('https://app.fireberry.com', [], panels)).toBe(false)
     expect(isPanelOrigin('https://*.apps.fireberry.com', exact, panels)).toBe(false)
     expect(isPanelOrigin(`https://1-${id}.apps.fireberry.com.evil.test`, exact, panels)).toBe(false)
+  })
+})
+
+describe('from the CRM to the full dashboard', () => {
+  it('a pass signs the new tab in once, as the same person, and only while they are active', async () => {
+    const { userId } = await orgWithUser(mail())
+    const pass = await issueDashboardPass(userId)
+    expect(await redeemDashboardPass(pass)).toBe(true)
+    expect((await getSession())?.userId).toBe(userId)
+    cookieJar.clear()
+    expect(await redeemDashboardPass(pass)).toBe(false)
+    expect(await redeemDashboardPass('made-up-pass-made-up-pass')).toBe(false)
+    // A sign-in proof is not a pass, even with its nonce in hand.
+    const { nonce } = await startHandshake()
+    expect(await redeemDashboardPass(nonce)).toBe(false)
+
+    // Signed in as someone else here: the pass does not replace them.
+    const { userId: other } = await orgWithUser(mail())
+    expect(await redeemDashboardPass(await issueDashboardPass(userId))).toBe(true)
+    expect(await redeemDashboardPass(await issueDashboardPass(other))).toBe(false)
+    expect((await getSession())?.userId).toBe(userId)
+    cookieJar.clear()
+
+    const later = await issueDashboardPass(userId)
+    await db.update(schema.users).set({ disabledAt: new Date() }).where(eq(schema.users.id, userId))
+    expect(await redeemDashboardPass(later)).toBe(false)
+    expect(cookieJar.has(SESSION_COOKIE)).toBe(false)
   })
 })

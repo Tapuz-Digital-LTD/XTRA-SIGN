@@ -36,8 +36,8 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
   const [contactName, setContactName] = useState(prefill?.contactName ?? '')
   const [phones, setPhones] = useState<string[]>(some(prefill?.phones))
   const [emails, setEmails] = useState<string[]>(some(prefill?.emails))
-  // With a mail address and no phone on the CRM record, mail is the channel that can actually leave.
-  const [ticked, setTicked] = useState<Channel[]>(prefill?.emails?.length && !prefill?.phones?.length ? ['email'] : ['sms'])
+  /** What the rep chose explicitly. A channel they never touched is on as soon as it has an address (WhatsApp: only when chosen). */
+  const [choice, setChoice] = useState<Partial<Record<Channel, boolean>>>({})
   const [questions, setQuestions] = useState<OpsQuestion[]>(config?.questions ?? [])
   /** The questions added here, for this form only (a default question may be custom too, and is not ours to drop). */
   const [added, setAdded] = useState<string[]>([])
@@ -55,8 +55,11 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
   const cleanPhones = clean(phones)
   const cleanEmails = clean(emails)
   const available = (channel: Channel) => (channel === 'email' ? cleanEmails.length > 0 : cleanPhones.length > 0)
-  // A ticked channel with nowhere to go does not count; it comes back by itself once an address is typed.
-  const channels = CHANNELS.filter((c) => ticked.includes(c) && available(c))
+  const on = (c: Channel) => choice[c] ?? c !== 'whatsapp'
+  // A channel with nowhere to go does not count; typing a phone turns SMS on by itself, unless the rep turned it off.
+  const channels = CHANNELS.filter((c) => on(c) && available(c))
+  /** Exactly who will get a message on this press, in the words the rep reads before pressing. */
+  const goingTo = channels.flatMap((c) => (c === 'email' ? cleanEmails : cleanPhones).map((to) => ({ key: `${c}:${to}`, word: CHANNEL_WORD[c], to: c === 'email' ? to : (toIsraeliNationalFormat(to) ?? to) })))
 
   const setQuestion = (id: string, patch: Partial<OpsQuestion>) => setQuestions((list) => list.map((q) => (q.id === id ? { ...q, ...patch } : q)))
 
@@ -264,7 +267,25 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
               {error}
             </p>
           ) : null}
-          {channels.length === 0 ? <p className="text-sm text-muted">כדי לשלוח, הזינו טלפון או מייל וסמנו דרך שליחה. אפשר גם רק ליצור את הטופס ולהעתיק את הקישור.</p> : null}
+          {channels.length === 0 ? (
+            <p className="text-sm text-muted">כדי לשלוח, הזינו טלפון או מייל וסמנו דרך שליחה. אפשר גם רק ליצור את הטופס ולהעתיק את הקישור.</p>
+          ) : (
+            // Said before the press: a test from a real quote must not reach a real customer by surprise.
+            <div className="text-sm text-fg">
+              <span className="font-semibold">יישלח אל:</span>
+              {/* One address per chip, each number isolated left-to-right, so a Hebrew line cannot scramble it. */}
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {goingTo.map((g) => (
+                  <li key={g.key} className="rounded-full bg-bg px-2.5 py-1">
+                    {g.word}{' '}
+                    <bdi dir="ltr" className="font-medium">
+                      {g.to}
+                    </bdi>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy !== null || channels.length === 0} onClick={() => void create('send')} className={primary}>
               {busy === 'send' ? 'שולחים…' : 'שליחה ללקוח'}
@@ -305,7 +326,7 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
               const can = available(channel)
               return (
                 <label key={channel} className={`flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 text-sm ${can ? 'cursor-pointer bg-surface text-fg' : 'bg-bg text-muted'}`}>
-                  <input type="checkbox" className="size-5" disabled={!can} checked={can && ticked.includes(channel)} onChange={() => setTicked((list) => (list.includes(channel) ? list.filter((c) => c !== channel) : [...list, channel]))} />
+                  <input type="checkbox" className="size-5" disabled={!can} checked={can && on(channel)} onChange={() => setChoice((current) => ({ ...current, [channel]: !on(channel) }))} />
                   {CHANNEL_WORD[channel]}
                   {can ? null : <span className="text-xs">({channel === 'email' ? 'אין מייל' : 'אין טלפון'})</span>}
                 </label>

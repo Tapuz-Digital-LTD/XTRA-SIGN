@@ -9,6 +9,9 @@ import { zipStore } from '@/lib/zip'
 import type { OpsFormCard, OpsSendResult } from '@/server/ops-forms/ops-forms'
 import { CHANNEL_WORD, StateChip, Switch, api, errorBox, errorText, formatWhen, primary, relative, secondary, textLink, type Channel } from './shared'
 
+/** The largest file the in-browser ZIP fetches; mirrors PROXY_MAX_BYTES on the server. */
+const ZIP_MAX_BYTES = 4 * 1024 * 1024
+
 /**
  * One form's whole story: what the customer answered, the files, who can be
  * reminded and how, what happened so far, and the note only staff see.
@@ -28,6 +31,8 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
   const [noteSaved, setNoteSaved] = useState(false)
   const [zip, setZip] = useState<{ done: number; total: number } | null>(null)
   const [zipError, setZipError] = useState<string | null>(null)
+  const [zipNote, setZipNote] = useState<string | null>(null)
+  const [saving, setSaving] = useState<string | null>(null)
   const noteLoaded = useRef(false)
 
   const load = useCallback(
@@ -87,6 +92,15 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
     await changed()
   }
 
+  async function markStage(stageId: string | null) {
+    setBusy(`stage:${stageId ?? ''}`)
+    setError(null)
+    const result = await api(`/api/ops-forms/${id}/stage`, 'POST', { stageId })
+    setBusy(null)
+    if (!result.ok) return setError(errorText(result, 'השלב לא נשמר. נסו שוב.'))
+    await changed()
+  }
+
   async function send(channel: Channel, to: string) {
     if (!card) return
     const key = `${channel}:${to}`
@@ -117,10 +131,51 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
     await changed()
   }
 
-  /** Every file, fetched through the route that authorizes it, zipped in the browser. One that fails stops the ZIP: a folder that looks whole and is not is worse than an error. */
+  /**
+   * One file, saved under its own name. Fetched by script rather than by a
+   * plain link: inside the CRM a download link is sent without the panel's
+   * session and is refused, a fetch is not. A file too large to pass through
+   * opens from storage on a short-lived link instead.
+   */
+  async function saveOne(file: { id: string; fileName: string; sizeBytes: number }) {
+    setZipError(null)
+    setSaving(file.id)
+    try {
+      if (file.sizeBytes > ZIP_MAX_BYTES) {
+        const link = await api<{ url?: string }>(`/api/ops-forms/${id}/files/${file.id}?link=1`)
+        if (!link.ok || !link.data?.url) throw new Error()
+        window.open(link.data.url, '_blank', 'noopener')
+        return
+      }
+      const response = await fetch(`/api/ops-forms/${id}/files/${file.id}?proxy=1`)
+      if (!response.ok) throw new Error()
+      const url = URL.createObjectURL(await response.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = file.fileName
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch {
+      setZipError(`לא הצלחנו להוריד את "${file.fileName}". נסו שוב.`)
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  /**
+   * Every file, fetched through the route that authorizes it, zipped in the
+   * browser. One that fails stops the ZIP: a folder that looks whole and is not
+   * is worse than an error. Files too large to pass through are not zipped but
+   * downloaded on their own, and the note under the button says so.
+   */
   async function downloadAll() {
     if (!card) return
-    const files = card.files ?? []
+    const all = card.files ?? []
+    const large = all.filter((f) => f.sizeBytes > ZIP_MAX_BYTES)
+    const files = all.filter((f) => f.sizeBytes <= ZIP_MAX_BYTES)
+    for (const file of large) await saveOne(file)
+    setZipNote(large.length ? `${large.length === 1 ? 'קובץ אחד גדול הורד' : `${large.length} קבצים גדולים הורדו`} בנפרד, מחוץ ל-ZIP.` : null)
+    if (files.length === 0) return
     setZipError(null)
     setZip({ done: 0, total: files.length })
     try {
@@ -128,7 +183,7 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
       const out: { name: string; bytes: Uint8Array }[] = []
       const used = new Set<string>()
       for (const [i, file] of files.entries()) {
-        const response = await fetch(`/api/ops-forms/${id}/files/${file.id}`)
+        const response = await fetch(`/api/ops-forms/${id}/files/${file.id}?proxy=1`)
         if (!response.ok) throw new Error(`לא הצלחנו להוריד את "${file.fileName}". נסו שוב.`)
         // Two files of one name would overwrite each other when the ZIP is opened.
         const name = used.has(file.fileName) ? `${i + 1}-${file.fileName}` : file.fileName
@@ -144,7 +199,7 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
       // Revoked a moment later: some browsers start reading the blob only after click() returns.
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch (e) {
-      setZipError(e instanceof Error && e.message.startsWith('לא הצלחנו') ? e.message : 'ההורדה נכשלה. נסו שוב.')
+      setZipError(e instanceof Error && e.message.startsWith('לא הצלחנו') ? e.message : `ההורדה נכשלה${e instanceof Error && e.message ? ` (${e.message})` : ''}. נסו שוב.`)
     } finally {
       setZip(null)
     }
@@ -213,10 +268,10 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={busy === 'handled'} onClick={() => void setHandled(card.state !== 'handled')} className={card.state === 'handled' ? secondary : primary}>
-              {busy === 'handled' ? 'שומרים…' : card.state === 'handled' ? 'פתיחה מחדש' : 'סימון כטופל'}
+              {busy === 'handled' ? 'שומרים…' : card.state === 'handled' ? 'פתיחה מחדש' : 'השליחה בוצעה, סיום תפעול'}
             </button>
             <CopyButton text={card.link} label="העתקת הקישור" />
-            <a href={card.link} target="_blank" rel="noopener noreferrer" className={textLink}>
+            <a href={`${card.link}?preview=1`} target="_blank" rel="noopener noreferrer" className={textLink}>
               צפייה כמו הלקוח
             </a>
           </div>
@@ -225,10 +280,38 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
     >
       <div className="space-y-6">
         <div>
-          <StateChip state={card.state} when={relative(card.lastActivityAt)} />
+          <StateChip state={card.state} stage={card.stage} when={relative(card.lastActivityAt)} />
           {card.note ? <p className="mt-1 text-sm text-muted">{card.note}</p> : null}
           {missing > 0 && !closed ? <p className="mt-3 rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">הלקוח עוד לא סיים: {missing === 1 ? 'חסר פרט אחד' : `חסרים ${missing} פרטים`}</p> : null}
         </div>
+
+        {(card.state === 'submitted' || card.state === 'handled' || card.stageId) && (card.stages?.length ?? 0) > 0 ? (
+          <section aria-labelledby="ops-stage">
+            <h3 id="ops-stage" className={heading}>
+              שלב העבודה
+            </h3>
+            {/* The stages in their order; the current one is pressed. "השליחה בוצעה" below closes the form. */}
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="שלב העבודה">
+              {[{ id: null as string | null, label: 'הושלם, מחכה לנו' }, ...(card.stages ?? [])].map((stage) => {
+                const current = (card.stageId ?? null) === stage.id && card.state !== 'handled'
+                return (
+                  <button
+                    key={stage.id ?? 'base'}
+                    type="button"
+                    aria-pressed={current}
+                    disabled={card.state === 'handled' || busy !== null}
+                    onClick={() => void markStage(stage.id)}
+                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm transition disabled:opacity-60 ${current ? 'border-indigo-700 bg-indigo-700 font-semibold text-white' : 'border-line bg-surface text-fg hover:border-brand'}`}
+                  >
+                    {current ? <span aria-hidden="true">✓</span> : null}
+                    {busy === `stage:${stage.id ?? ''}` ? 'שומרים…' : stage.label}
+                  </button>
+                )
+              })}
+            </div>
+            {card.state === 'handled' ? <p className="mt-2 text-sm text-muted">התפעול הסתיים. כדי לשנות שלב, פתחו את הטופס מחדש.</p> : null}
+          </section>
+        ) : null}
 
         <dl className="space-y-4">
           {(card.answers ?? []).map((answer) => (
@@ -252,12 +335,12 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
             <ul className="mt-2 space-y-2">
               {files.map((file) => (
                 <li key={file.id}>
-                  <a href={`/api/ops-forms/${id}/files/${file.id}`} download={file.fileName} className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 text-sm text-fg hover:border-brand">
+                  <button type="button" onClick={() => void saveOne(file)} disabled={saving === file.id} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-line px-3 text-sm text-fg hover:border-brand disabled:opacity-60">
                     <span dir="ltr" className="min-w-0 truncate">
                       {file.fileName}
                     </span>
-                    <span className="shrink-0 font-semibold text-brand">הורדה</span>
-                  </a>
+                    <span className="shrink-0 font-semibold text-brand">{saving === file.id ? 'מוריד…' : 'הורדה'}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -270,6 +353,11 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
           {zipError ? (
             <p role="alert" className="text-sm text-red-800">
               {zipError}
+            </p>
+          ) : null}
+          {zipNote ? (
+            <p role="status" className="text-sm text-muted">
+              {zipNote}
             </p>
           ) : null}
         </section>
@@ -358,7 +446,7 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
             <Switch checked={card.autoReminders} disabled={busy === 'auto'} onChange={(autoReminders) => void patch('auto', { autoReminders }, 'השינוי לא נשמר. נסו שוב.')} label="תזכורות אוטומטיות" />
           </div>
           <p className="text-sm text-muted">
-            {closed ? 'אין צורך: הלקוח כבר שלח את הטופס.' : card.nextReminderAt ? `התזכורת הבאה: ${formatWhen(card.nextReminderAt)}` : card.autoReminders ? 'אין עוד תזכורות בדרך.' : 'כבויות. הלקוח יקבל תזכורת רק אם תשלחו אחת.'}
+            {closed ? (card.state === 'handled' ? 'אין צורך: התפעול הסתיים.' : 'אין צורך: הלקוח כבר שלח את הטופס.') : card.nextReminderAt ? `התזכורת הבאה: ${formatWhen(card.nextReminderAt)}` : card.autoReminders ? 'אין עוד תזכורות בדרך.' : 'כבויות. הלקוח יקבל תזכורת רק אם תשלחו אחת.'}
           </p>
         </section>
 

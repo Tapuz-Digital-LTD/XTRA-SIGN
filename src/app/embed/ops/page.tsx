@@ -7,7 +7,7 @@ import { getOpsConfig, listOpsForms } from '@/server/ops-forms/ops-forms'
 
 export const dynamic = 'force-dynamic'
 
-const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'handled']
+const FILTERS: OpsFilter[] = ['all', 'waiting', 'submitted', 'working', 'handled']
 
 /** The operations area in the CRM's menu: every form, as on the dashboard. */
 export default async function EmbedOpsPage({ searchParams }: { searchParams: Promise<{ filter?: string | string[]; form?: string | string[]; connected?: string | string[] }> }) {

@@ -29,6 +29,9 @@ export function EmbedFrame({ signedIn, origins, panels, retried, needsRecord, ch
         <div className="max-w-sm">
           <p className="text-base font-semibold text-fg">לא הצלחנו לפתוח את XTRA Sign כאן</p>
           <p className="mt-2 text-sm text-muted">{state.message}</p>
+          <button type="button" onClick={() => window.location.reload()} className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-4 text-sm font-semibold text-fg hover:border-brand">
+            ניסיון נוסף
+          </button>
         </div>
       </div>
     )

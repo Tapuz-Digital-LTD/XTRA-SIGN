@@ -27,7 +27,7 @@ const LABELS: Record<string, string> = {
   company_linked: 'שויך לספק/לקוח',
 }
 
-const formatter = new Intl.DateTimeFormat('he-IL', {
+const formatter = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem',
   day: 'numeric',
   month: 'short',
   hour: '2-digit',

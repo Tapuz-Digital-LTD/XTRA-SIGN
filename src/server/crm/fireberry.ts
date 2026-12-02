@@ -220,6 +220,16 @@ export class FireberryProvider implements CrmProvider {
     return parsed.success === true
   }
 
+  /** Deletes one record. Used only for the sign-in proofs XTRA Sign itself wrote into its own small object. */
+  async deleteRecord(objectType: number, recordId: string): Promise<boolean> {
+    const token = process.env.FIREBERRY_API_TOKEN
+    if (!token) throw new Error('CRM is not configured')
+    const base = (process.env.FIREBERRY_API_URL ?? DEFAULT_BASE).replace(/\/+$/, '')
+    const response = await fetch(`${base}/record/${objectType}/${encodeURIComponent(recordId)}`, { method: 'DELETE', headers: { tokenid: token }, signal: AbortSignal.timeout(10_000) })
+    if (!response.ok) throw new Error(`Fireberry delete failed (${response.status})`)
+    return true
+  }
+
   /** One record, whole. Read-only. */
   async getRecord(objectType: number, recordId: string): Promise<Record<string, unknown> | null> {
     const token = process.env.FIREBERRY_API_TOKEN

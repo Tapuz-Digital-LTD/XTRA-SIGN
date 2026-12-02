@@ -19,6 +19,7 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
 
   async function call(path: string, body: unknown, id: string) {
     setBusyId(id)
@@ -109,10 +110,15 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                 <p className="truncate text-xs text-muted" dir="ltr">
                   {user.email}
                 </p>
-                <p className="truncate text-xs text-muted" dir="ltr">
-                  {/* Stored as +972…, shown the way people read it. */}
-                  {toIsraeliNationalFormat(user.phone) ?? user.phone}
-                </p>
+                {user.phone.startsWith('fireberry:') ? (
+                  // Made by the first opening inside Fireberry: no phone, so no way into the dashboard until one is added.
+                  <p className="truncate text-xs text-muted">נכנס דרך Fireberry (בלי טלפון לכניסה ישירה)</p>
+                ) : (
+                  <p className="truncate text-xs text-muted" dir="ltr">
+                    {/* Stored as +972…, shown the way people read it. */}
+                    {toIsraeliNationalFormat(user.phone) ?? user.phone}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -167,8 +173,47 @@ export function UsersTable({ users, currentUserId }: { users: UserRow[]; current
                 >
                   {user.disabled ? 'הפעלה' : 'השבתה'}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={busyId === user.id || user.id === currentUserId}
+                  onClick={() => setConfirmingId((id) => (id === user.id ? null : user.id))}
+                  aria-expanded={confirmingId === user.id}
+                  className="min-h-11 rounded-lg border border-line bg-white px-3 text-sm text-danger disabled:opacity-40"
+                >
+                  מחיקה
+                </button>
               </div>
             </div>
+
+            {confirmingId === user.id ? (
+              <div role="alertdialog" aria-label={`מחיקת ${user.name}`} className="mt-3 rounded-lg border border-danger/30 bg-red-50 p-3 text-sm text-fg">
+                <p className="font-semibold">למחוק את {user.name}?</p>
+                <p className="mt-1 text-muted">
+                  המשתמש יוסר מהרשימה ולא יוכל להיכנס. בהיסטוריה (מי שלח, מי טיפל) השם שלו יישאר. אפשר להוסיף אותו שוב בהמשך עם אותו מייל ונייד.
+                  {' גם הכניסה דרך Fireberry תיחסם עד שיוסיפו אותו מחדש כאן.'}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === user.id}
+                    onClick={async () => {
+                      const ok = await call('/api/users/delete', { userId: user.id }, user.id)
+                      if (ok) {
+                        setConfirmingId(null)
+                        setNotice(`${user.name} נמחק.`)
+                      }
+                    }}
+                    className="min-h-11 rounded-lg bg-danger px-4 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {busyId === user.id ? 'מוחקים…' : 'מחיקה'}
+                  </button>
+                  <button type="button" onClick={() => setConfirmingId(null)} className="min-h-11 rounded-lg border border-line bg-white px-4 text-sm text-fg">
+                    ביטול
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
             {editingId === user.id ? (
               <div className="mt-3">

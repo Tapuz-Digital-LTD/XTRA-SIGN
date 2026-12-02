@@ -40,8 +40,9 @@ mountPanel(document.getElementById('root'), import.meta.env.VITE_SIGN_URL, {
   },
   /** XTRA Sign's nonce, written as a record of our own small object. The CRM stamps it with who is signed in; that stamp is the proof. */
   async prove(objectType, nonce) {
-    if (!objectType) return false
+    if (!objectType) return { ok: false, error: 'missing_object' }
     const result = await client.api.create(objectType, { name: nonce })
-    return result?.success !== false
+    // Fireberry's own refusal, word for word: most often the user's role may not create records in the proof object.
+    return result?.success === false ? { ok: false, error: String(result?.error?.data?.Message ?? result?.error?.statusText ?? 'create_failed').slice(0, 200) } : { ok: true }
   },
 })

@@ -155,7 +155,7 @@ export function CompanyHeader({
           {isLinked(company) ? <span className="text-blue-700/80">{LINKED_NOTE}</span> : null}
           {company.crmSyncedAt ? (
             <span className="text-blue-700/80">
-              סונכרן לאחרונה: {new Intl.DateTimeFormat('he-IL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(company.crmSyncedAt))}
+              סונכרן לאחרונה: {new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(company.crmSyncedAt))}
             </span>
           ) : null}
           {crmAppUrl ? (

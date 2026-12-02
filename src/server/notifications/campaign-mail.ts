@@ -16,7 +16,7 @@ export type { RenderedEmail } from '@/server/mail/render'
  * layout.
  */
 
-const when = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jerusalem' })
+const when = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', dateStyle: 'medium', timeStyle: 'short' })
 
 // ── what the form asked, in the order it asked ────────────────────────────
 
