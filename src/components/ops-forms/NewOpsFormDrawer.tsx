@@ -59,7 +59,7 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
   // A channel with nowhere to go does not count; typing a phone turns SMS on by itself, unless the rep turned it off.
   const channels = CHANNELS.filter((c) => on(c) && available(c))
   /** Exactly who will get a message on this press, in the words the rep reads before pressing. */
-  const goingTo = channels.flatMap((c) => (c === 'email' ? cleanEmails : cleanPhones).map((to) => `${CHANNEL_WORD[c]} ל-${c === 'email' ? to : (toIsraeliNationalFormat(to) ?? to)}`))
+  const goingTo = channels.flatMap((c) => (c === 'email' ? cleanEmails : cleanPhones).map((to) => ({ key: `${c}:${to}`, word: CHANNEL_WORD[c], to: c === 'email' ? to : (toIsraeliNationalFormat(to) ?? to) })))
 
   const setQuestion = (id: string, patch: Partial<OpsQuestion>) => setQuestions((list) => list.map((q) => (q.id === id ? { ...q, ...patch } : q)))
 
@@ -271,10 +271,20 @@ export function NewOpsFormDrawer({ config, onClose, prefill, externalRef }: { co
             <p className="text-sm text-muted">כדי לשלוח, הזינו טלפון או מייל וסמנו דרך שליחה. אפשר גם רק ליצור את הטופס ולהעתיק את הקישור.</p>
           ) : (
             // Said before the press: a test from a real quote must not reach a real customer by surprise.
-            <p className="text-sm text-fg">
-              <span className="font-semibold">יישלח אל: </span>
-              <bdi>{goingTo.join(' · ')}</bdi>
-            </p>
+            <div className="text-sm text-fg">
+              <span className="font-semibold">יישלח אל:</span>
+              {/* One address per chip, each number isolated left-to-right, so a Hebrew line cannot scramble it. */}
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {goingTo.map((g) => (
+                  <li key={g.key} className="rounded-full bg-bg px-2.5 py-1">
+                    {g.word}{' '}
+                    <bdi dir="ltr" className="font-medium">
+                      {g.to}
+                    </bdi>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy !== null || channels.length === 0} onClick={() => void create('send')} className={primary}>

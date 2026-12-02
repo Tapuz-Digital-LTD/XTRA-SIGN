@@ -31,11 +31,8 @@ export function EmbedOps({
     <EmbedFrame {...frame} needsRecord={onRecord && !recordRef}>
       {(context) =>
         data ? (
-          <main className="min-h-dvh bg-bg p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {onRecord ? <span /> : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
-              <OpenDashboard to="/operations" />
-            </div>
+          <main className={`min-h-dvh bg-bg ${onRecord ? "p-3" : "p-4"}`}>
+            {onRecord ? null : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
             <OpsFormsTable
               key={openId ?? ''}
               rows={data.rows}
@@ -46,6 +43,7 @@ export function EmbedOps({
               openId={openId}
               basePath={onRecord ? `/embed/ops/record?ref=${recordRef}` : '/embed/ops'}
               record={recordRef ? { ref: recordRef, prefill: context.prefill } : undefined}
+              toolbar={<OpenDashboard to="/operations" />}
             />
           </main>
         ) : null

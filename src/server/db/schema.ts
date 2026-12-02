@@ -1498,6 +1498,8 @@ export const opsForms = pgTable(
     editNotifiedAt: timestamp('edit_notified_at', { withTimezone: true }),
     handledAt: timestamp('handled_at', { withTimezone: true }),
     handledBy: uuid('handled_by'),
+    /** The team's stages after the customer is done, oldest first: [{ stageId, label, at, by }]. The last is the current one; stageId null = back to "הושלם". */
+    stageHistory: jsonb('stage_history').default([]).notNull(),
     /** The CRM record this form was sent from (a Fireberry quote's id); null when sent from our own screen. */
     externalRef: text('external_ref'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),

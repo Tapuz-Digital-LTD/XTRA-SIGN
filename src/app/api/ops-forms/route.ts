@@ -6,7 +6,7 @@ import { templateFailure } from '@/server/http/template-errors'
 import { contactPointsOf } from '@/server/invitations/invitations'
 import { cleanRef, createOpsForm, getOpsForm, listOpsForms, sendOpsForm, type OpsSendResult } from '@/server/ops-forms/ops-forms'
 
-const FILTERS = ['all', 'waiting', 'submitted', 'handled']
+const FILTERS = ['all', 'waiting', 'submitted', 'working', 'handled']
 const CHANNELS = ['sms', 'email', 'whatsapp'] as const
 
 export async function GET(request: Request) {

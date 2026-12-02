@@ -92,6 +92,15 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
     await changed()
   }
 
+  async function markStage(stageId: string | null) {
+    setBusy(`stage:${stageId ?? ''}`)
+    setError(null)
+    const result = await api(`/api/ops-forms/${id}/stage`, 'POST', { stageId })
+    setBusy(null)
+    if (!result.ok) return setError(errorText(result, 'השלב לא נשמר. נסו שוב.'))
+    await changed()
+  }
+
   async function send(channel: Channel, to: string) {
     if (!card) return
     const key = `${channel}:${to}`
@@ -259,7 +268,7 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={busy === 'handled'} onClick={() => void setHandled(card.state !== 'handled')} className={card.state === 'handled' ? secondary : primary}>
-              {busy === 'handled' ? 'שומרים…' : card.state === 'handled' ? 'פתיחה מחדש' : 'סימון כטופל'}
+              {busy === 'handled' ? 'שומרים…' : card.state === 'handled' ? 'פתיחה מחדש' : 'השליחה בוצעה, סיום תפעול'}
             </button>
             <CopyButton text={card.link} label="העתקת הקישור" />
             <a href={`${card.link}?preview=1`} target="_blank" rel="noopener noreferrer" className={textLink}>
@@ -271,10 +280,38 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
     >
       <div className="space-y-6">
         <div>
-          <StateChip state={card.state} when={relative(card.lastActivityAt)} />
+          <StateChip state={card.state} stage={card.stage} when={relative(card.lastActivityAt)} />
           {card.note ? <p className="mt-1 text-sm text-muted">{card.note}</p> : null}
           {missing > 0 && !closed ? <p className="mt-3 rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">הלקוח עוד לא סיים: {missing === 1 ? 'חסר פרט אחד' : `חסרים ${missing} פרטים`}</p> : null}
         </div>
+
+        {(card.state === 'submitted' || card.state === 'handled' || card.stageId) && (card.stages?.length ?? 0) > 0 ? (
+          <section aria-labelledby="ops-stage">
+            <h3 id="ops-stage" className={heading}>
+              שלב העבודה
+            </h3>
+            {/* The stages in their order; the current one is pressed. "השליחה בוצעה" below closes the form. */}
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="שלב העבודה">
+              {[{ id: null as string | null, label: 'הושלם, מחכה לנו' }, ...(card.stages ?? [])].map((stage) => {
+                const current = (card.stageId ?? null) === stage.id && card.state !== 'handled'
+                return (
+                  <button
+                    key={stage.id ?? 'base'}
+                    type="button"
+                    aria-pressed={current}
+                    disabled={card.state === 'handled' || busy !== null}
+                    onClick={() => void markStage(stage.id)}
+                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm transition disabled:opacity-60 ${current ? 'border-indigo-700 bg-indigo-700 font-semibold text-white' : 'border-line bg-surface text-fg hover:border-brand'}`}
+                  >
+                    {current ? <span aria-hidden="true">✓</span> : null}
+                    {busy === `stage:${stage.id ?? ''}` ? 'שומרים…' : stage.label}
+                  </button>
+                )
+              })}
+            </div>
+            {card.state === 'handled' ? <p className="mt-2 text-sm text-muted">התפעול הסתיים. כדי לשנות שלב, פתחו את הטופס מחדש.</p> : null}
+          </section>
+        ) : null}
 
         <dl className="space-y-4">
           {(card.answers ?? []).map((answer) => (
@@ -409,7 +446,7 @@ export function OpsFormDrawer({ id, onClose }: { id: string; onClose: () => void
             <Switch checked={card.autoReminders} disabled={busy === 'auto'} onChange={(autoReminders) => void patch('auto', { autoReminders }, 'השינוי לא נשמר. נסו שוב.')} label="תזכורות אוטומטיות" />
           </div>
           <p className="text-sm text-muted">
-            {closed ? (card.state === 'handled' ? 'אין צורך: הטופס סומן כטופל.' : 'אין צורך: הלקוח כבר שלח את הטופס.') : card.nextReminderAt ? `התזכורת הבאה: ${formatWhen(card.nextReminderAt)}` : card.autoReminders ? 'אין עוד תזכורות בדרך.' : 'כבויות. הלקוח יקבל תזכורת רק אם תשלחו אחת.'}
+            {closed ? (card.state === 'handled' ? 'אין צורך: התפעול הסתיים.' : 'אין צורך: הלקוח כבר שלח את הטופס.') : card.nextReminderAt ? `התזכורת הבאה: ${formatWhen(card.nextReminderAt)}` : card.autoReminders ? 'אין עוד תזכורות בדרך.' : 'כבויות. הלקוח יקבל תזכורת רק אם תשלחו אחת.'}
           </p>
         </section>
 

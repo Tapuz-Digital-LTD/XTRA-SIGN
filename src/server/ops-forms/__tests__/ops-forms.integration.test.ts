@@ -23,6 +23,7 @@ import {
   saveOpsConfig,
   sendOpsForm,
   setHandled,
+  setStage,
   submitOpsForm,
   updateOpsForm,
 } from '../ops-forms'
@@ -35,7 +36,7 @@ const provider = async (m: { to: string; body: string }) => {
   return { ok: true, providerMessageId: `p-${delivered.length}` }
 }
 const key = () => `k-${crypto.randomUUID()}`
-const complete = { event_type: { value: 'פסח' }, distribution_date: '2027-04-01', greeting: 'חג שמח', banners: { needed: 'yes', maker: 'xtra' } }
+const complete = { event_type: { value: 'פסח' }, distribution_date: { date: '2027-04-01', hour: '11:00' }, greeting: 'חג שמח', banners: { needed: 'yes', maker: 'xtra' } }
 
 async function team(admin = false): Promise<StaffSession> {
   const [org] = await db.insert(schema.organizations).values({ name: `Ops ${crypto.randomUUID().slice(0, 8)}` }).returning({ id: schema.organizations.id })
@@ -386,5 +387,38 @@ describe('the account manager', () => {
     } finally {
       delete process.env.FIREBERRY_SIGN_ORGANIZATION_ID
     }
+  })
+})
+
+describe("the team's stages on a form", () => {
+  it('marks a stage after the customer is done, shows it, filters by it, keeps the history, and finishing ends it', async () => {
+    const own = await team(true)
+    const made = await createOpsForm(own, { customerName: 'שלבים', phones: ['050-7000014'] })
+    if (!made.ok) throw new Error(made.message)
+    const token = made.link.split('/o/')[1]
+    await sendOpsForm(own, made.id, 'sms', { attemptKey: key(), provider })
+    await saveAnswers(token, complete)
+    await submitOpsForm(token)
+
+    expect(await setStage(own, made.id, 'no-such-stage')).toMatchObject({ ok: false })
+    expect(await setStage(own, made.id, 'visuals')).toEqual({ ok: true })
+    const { rows, counts } = await listOpsForms(own, 'working')
+    expect(rows.map((r) => r.id)).toEqual([made.id])
+    expect(rows[0]).toMatchObject({ stage: 'נראות נשלחה', distribution: { date: '2027-04-01', hour: '11:00' }, eventType: 'פסח' })
+    expect(counts.working).toBe(1)
+    // Still open to the customer: only finishing locks it.
+    expect(await saveAnswers(token, { greeting: 'תיקון' })).toEqual({ ok: true })
+
+    const card = (await getOpsForm(own, made.id))!
+    expect(card.stageId).toBe('visuals')
+    expect(card.timeline.map((t) => t.text)).toContain('שלב: נראות נשלחה (מיכל)')
+
+    expect(await setHandled(own, made.id, true)).toBe(true)
+    expect((await getOpsForm(own, made.id))!).toMatchObject({ state: 'handled', stage: null })
+    expect(await setStage(own, made.id, 'visuals')).toMatchObject({ ok: false })
+
+    // The organisation's own list, saved in the settings.
+    expect(await saveOpsConfig(own, { questions: DEFAULT_QUESTIONS, recipients: [], stages: [{ id: 'visuals', label: 'נראות נשלחה' }, { label: 'הלקוח אישר' }] })).toEqual({ ok: true })
+    expect((await getOpsForm(own, made.id))!.stages.map((s) => s.label)).toEqual(['נראות נשלחה', 'הלקוח אישר'])
   })
 })

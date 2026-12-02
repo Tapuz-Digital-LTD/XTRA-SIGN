@@ -18,6 +18,16 @@ import {
   type OpsFilter,
   type OpsFormState,
   type OpsQuestion,
+  DEFAULT_STAGES,
+  DISTRIBUTION_HOURS,
+  cleanStages,
+  currentStage,
+  dateOf,
+  hourOf,
+  type OpsStage,
+  type StageMark,
+  type BannersAnswer,
+  type ChoiceAnswer,
 } from '@/lib/ops-form'
 import { toIsraeliNationalFormat } from '@/lib/phone'
 import { generateToken } from '@/server/auth/tokens'
@@ -64,19 +74,21 @@ export const linkOf = (token: string) => `${publicBaseUrl()}/o/${token}`
 
 // ── settings ─────────────────────────────────────────────────────────────
 
-export type OpsFormConfig = { questions: OpsQuestion[]; recipients: string[] }
+export type OpsFormConfig = { questions: OpsQuestion[]; recipients: string[]; stages: OpsStage[] }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function getOpsConfig(organizationId: string): Promise<OpsFormConfig> {
   const [org] = await getDb().select({ config: schema.organizations.opsFormConfig }).from(schema.organizations).where(eq(schema.organizations.id, organizationId)).limit(1)
-  const raw = (org?.config ?? {}) as { questions?: unknown; recipients?: unknown }
+  const raw = (org?.config ?? {}) as { questions?: unknown; recipients?: unknown; stages?: unknown }
   return {
-    questions: cleanQuestions(raw.questions) ?? DEFAULT_QUESTIONS,
+    // A distribution date saved before it had an hour gets one: the hour is part of the question now.
+    questions: (cleanQuestions(raw.questions) ?? DEFAULT_QUESTIONS).map((q) => (q.id === 'distribution_date' && q.type === 'date' && !q.hours ? { ...q, hours: DISTRIBUTION_HOURS, help: DEFAULT_QUESTIONS.find((d) => d.id === q.id)?.help ?? q.help } : q)),
     recipients: Array.isArray(raw.recipients) ? raw.recipients.filter((r): r is string => typeof r === 'string') : [],
+    stages: raw.stages === undefined ? DEFAULT_STAGES : (cleanStages(raw.stages) ?? DEFAULT_STAGES),
   }
 }
 
-export async function saveOpsConfig(session: StaffSession, input: { questions?: unknown; recipients?: unknown }): Promise<{ ok: true } | { ok: false; message: string }> {
+export async function saveOpsConfig(session: StaffSession, input: { questions?: unknown; recipients?: unknown; stages?: unknown }): Promise<{ ok: true } | { ok: false; message: string }> {
   if (!session.isAdmin) throw new ForbiddenError()
   const questions = cleanQuestions(input.questions)
   if (!questions) return { ok: false, message: 'רשימת השאלות אינה תקינה. לכל שאלה צריך להיות נוסח.' }
@@ -85,7 +97,9 @@ export async function saveOpsConfig(session: StaffSession, input: { questions?: 
   const bad = recipients.find((r) => !EMAIL.test(r))
   if (bad) return { ok: false, message: `כתובת המייל ${bad} אינה תקינה.` }
   if (recipients.length > 20) return { ok: false, message: 'אפשר עד 20 כתובות.' }
-  await getDb().update(schema.organizations).set({ opsFormConfig: { questions, recipients } }).where(eq(schema.organizations.id, session.organizationId))
+  const stages = input.stages === undefined ? (await getOpsConfig(session.organizationId)).stages : cleanStages(input.stages)
+  if (!stages) return { ok: false, message: 'רשימת השלבים אינה תקינה. לכל שלב צריך שם, בלי כפילויות, ועד 10 שלבים.' }
+  await getDb().update(schema.organizations).set({ opsFormConfig: { questions, recipients, stages } }).where(eq(schema.organizations.id, session.organizationId))
   return { ok: true }
 }
 
@@ -216,7 +230,8 @@ export async function pushCrmState(formId: string, crm: Pick<FireberryProvider, 
     const [form] = await getDb().select().from(schema.opsForms).where(eq(schema.opsForms.id, formId)).limit(1)
     if (!form?.externalRef) return
     const sends = await sendsOf([form.leadId])
-    const label = STATE_LABELS[opsFormState({ ...form, sentAt: sends.find(delivered)?.sentAt })]
+    const state = opsFormState({ ...form, sentAt: sends.find(delivered)?.sentAt })
+    const label = (state !== 'handled' && currentStage(form.stageHistory)?.label) || STATE_LABELS[state]
     if (!field || !crm.isConfigured()) return log.info('ops form: crm state not written (not configured)', { formId, label })
     const written = await within(8000, crm.updateRecord(CRM_ORDER_OBJECT, form.externalRef, { [field]: label }))
     if (!written) log.warn('ops form: crm refused the state', { formId, label, field })
@@ -278,10 +293,24 @@ export type OpsFormRow = {
   note: string | null
   nextReminderAt: string | null
   sentBy: string
+  /** When the form first reached the customer. */
+  sentAt: string | null
   /** The quote's owner in the CRM, when the form was sent from a quote. */
   accountManager: string | null
+  /** The team's current stage ("נראות נשלחה"…), when one is marked and the form is not finished. */
+  stage: string | null
+  /** When the customer wants the gift sent to their employees: 'YYYY-MM-DD' and 'HH:00', as answered. */
+  distribution: { date: string | null; hour: string | null } | null
+  eventType: string | null
+  banners: string | null
   fileCount: number
   reachable: boolean
+}
+
+const answerText = (form: Form, id: string): string | null => {
+  const question = questionsOf(form).find((q) => q.id === id)
+  const value = question ? formatAnswer(question, answersOf(form)[id]) : ''
+  return value || null
 }
 
 function describe(form: Form, sends: SendRow[], state: OpsFormState): string | null {
@@ -311,13 +340,16 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
       : [],
   ])
   const fileCount = new Map(files.map((f) => [f.formId, f.n]))
-  const counts: Record<OpsFilter, number> = { all: forms.length, waiting: 0, submitted: 0, handled: 0 }
+  const counts: Record<OpsFilter, number> = { all: forms.length, waiting: 0, submitted: 0, working: 0, handled: 0 }
   const rows: OpsFormRow[] = []
   for (const { form, lead, sender } of forms) {
     const mine = sends.filter((s) => s.leadId === form.leadId)
     const state = opsFormState({ ...form, sentAt: mine.find(delivered)?.sentAt })
-    counts[filterOf(state)]++
-    if (filter !== 'all' && filterOf(state) !== filter) continue
+    const stage = state === 'handled' ? null : currentStage(form.stageHistory)
+    const bucket = filterOf(state, Boolean(stage))
+    counts[bucket]++
+    if (filter !== 'all' && bucket !== filter) continue
+    const when = answersOf(form).distribution_date
     const questions = visibleQuestions({ ...form, questions: questionsOf(form) })
     const reachable = Boolean(lead.phone || lead.email)
     const stamps = [form.createdAt, form.lastOpenedAt, form.startedAt, form.submittedAt, form.lastCustomerEditAt, form.handledAt, mine.at(-1)?.sentAt].filter((d): d is Date => Boolean(d))
@@ -331,7 +363,12 @@ export async function listOpsForms(session: StaffSession, filter: OpsFilter = 'a
       note: describe(form, mine, state),
       nextReminderAt: nextReminderAt(form, mine, reachable)?.toISOString() ?? null,
       sentBy: sender,
+      sentAt: mine.find(delivered)?.sentAt.toISOString() ?? null,
       accountManager: managerOf(lead.data)?.name ?? null,
+      stage: stage?.label ?? null,
+      distribution: when ? { date: dateOf(when), hour: hourOf(when) } : null,
+      eventType: answerText(form, 'event_type'),
+      banners: answerText(form, 'banners'),
       fileCount: fileCount.get(form.id) ?? 0,
       reachable,
     })
@@ -354,6 +391,9 @@ export type OpsFormCard = OpsFormRow & {
   missing: string[]
   files: { id: string; fileName: string; sizeBytes: number }[]
   timeline: { at: string; text: string }[]
+  /** The stage marked now, and the organisation's stages to choose from. */
+  stageId: string | null
+  stages: OpsStage[]
 }
 
 const CHANNEL_WORD: Record<string, string> = { sms: 'SMS', email: 'מייל', whatsapp: 'וואטסאפ' }
@@ -388,8 +428,12 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
   if (form.startedAt) timeline.push({ at: form.startedAt, text: 'הלקוח התחיל למלא' })
   if (form.submittedAt) timeline.push({ at: form.submittedAt, text: 'הלקוח שלח את הטופס' })
   if (form.lastCustomerEditAt && form.submittedAt && form.lastCustomerEditAt > form.submittedAt) timeline.push({ at: form.lastCustomerEditAt, text: 'הלקוח תיקן אחרי השליחה' })
-  if (form.handledAt) timeline.push({ at: form.handledAt, text: 'סומן כטופל' })
+  const history = Array.isArray(form.stageHistory) ? (form.stageHistory as StageMark[]) : []
+  for (const mark of history) timeline.push({ at: new Date(mark.at), text: mark.stageId ? `שלב: ${mark.label}${mark.by ? ` (${mark.by})` : ''}` : `חזרה ל"הושלם"${mark.by ? ` (${mark.by})` : ''}` })
+  if (form.handledAt) timeline.push({ at: form.handledAt, text: 'השליחה בוצעה, סיום תפעול' })
   timeline.sort((a, b) => a.at.getTime() - b.at.getTime())
+  const stage = state === 'handled' ? null : currentStage(history)
+  const when = answers.distribution_date
 
   const stamps = timeline.map((t) => t.at.getTime())
   if (form.lastOpenedAt) stamps.push(form.lastOpenedAt.getTime())
@@ -404,6 +448,13 @@ export async function getOpsForm(session: StaffSession, id: string): Promise<Ops
     note: describe(form, sends, state),
     nextReminderAt: nextReminderAt(form, sends, reachable)?.toISOString() ?? null,
     sentBy: sender?.name ?? '',
+    sentAt: sends.find(delivered)?.sentAt.toISOString() ?? null,
+    stage: stage?.label ?? null,
+    stageId: stage?.stageId ?? null,
+    stages: (await getOpsConfig(form.organizationId)).stages,
+    distribution: when ? { date: dateOf(when), hour: hourOf(when) } : null,
+    eventType: answerText(form, 'event_type'),
+    banners: answerText(form, 'banners'),
     fileCount: files.length,
     reachable,
     link: linkOf(form.token),
@@ -455,6 +506,26 @@ export async function setHandled(session: StaffSession, id: string, handled: boo
   await getDb().update(schema.opsForms).set({ handledAt: handled ? new Date() : null, handledBy: handled ? session.userId : null, updatedAt: new Date() }).where(eq(schema.opsForms.id, form.id))
   await background(() => pushCrmState(form.id))
   return true
+}
+
+/**
+ * The team marks its own stage ("נראות נשלחה"…), or `null` to go back to
+ * "הושלם". Kept as a history: who marked what, and when. Does not lock the
+ * form; only finishing does.
+ */
+export async function setStage(session: StaffSession, id: string, stageId: string | null): Promise<{ ok: true } | { ok: false; message: string }> {
+  const form = await ownedForm(session, id)
+  if (!form) return { ok: false, message: 'הטופס לא נמצא.' }
+  if (form.handledAt) return { ok: false, message: 'התפעול של הטופס הזה כבר הסתיים. כדי לשנות שלב, פתחו אותו מחדש.' }
+  const { stages } = await getOpsConfig(session.organizationId)
+  const stage = stageId === null ? null : stages.find((s) => s.id === stageId)
+  if (stageId !== null && !stage) return { ok: false, message: 'השלב הזה לא קיים בהגדרות.' }
+  const history = Array.isArray(form.stageHistory) ? (form.stageHistory as StageMark[]) : []
+  if ((currentStage(history)?.stageId ?? null) === (stage?.id ?? null)) return { ok: true }
+  const mark: StageMark = { stageId: stage?.id ?? null, label: stage?.label ?? null, at: new Date().toISOString(), by: session.name }
+  await getDb().update(schema.opsForms).set({ stageHistory: [...history, mark].slice(-50), updatedAt: new Date() }).where(eq(schema.opsForms.id, form.id))
+  await background(() => pushCrmState(form.id))
+  return { ok: true }
 }
 
 // ── sending ──────────────────────────────────────────────────────────────

@@ -47,12 +47,14 @@ const STATE_LOOK: Record<OpsFormState, { cls: string; icon: string }> = {
   handled: { cls: 'border border-line bg-surface text-muted', icon: '✓' },
 }
 
-export function StateChip({ state, when }: { state: OpsFormState; when?: string }) {
-  const look = STATE_LOOK[state] ?? STATE_LOOK.draft
+/** `stage`: the team's own stage, shown instead of "הושלם" while the work is under way. */
+export function StateChip({ state, when, stage }: { state: OpsFormState; when?: string; stage?: string | null }) {
+  const inStage = Boolean(stage) && state !== 'handled'
+  const look = inStage ? { cls: 'bg-indigo-100 text-indigo-800', icon: '◑' } : (STATE_LOOK[state] ?? STATE_LOOK.draft)
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${look.cls}`}>
       <span aria-hidden="true">{look.icon}</span>
-      {STATE_LABELS[state] ?? state}
+      {inStage ? stage : (STATE_LABELS[state] ?? state)}
       {when ? <span suppressHydrationWarning>{when}</span> : null}
     </span>
   )

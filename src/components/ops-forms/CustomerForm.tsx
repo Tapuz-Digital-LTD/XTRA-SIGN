@@ -14,6 +14,9 @@ import {
   type OpsAnswers,
   type OpsQuestion,
   BANNER_SIZES,
+  dateOf,
+  hourOf,
+  hoursOf,
 } from '@/lib/ops-form'
 import type { PublicOpsForm } from '@/server/ops-forms/ops-forms'
 import { DatePicker } from './DatePicker'
@@ -367,13 +370,32 @@ export function CustomerForm({ token, initial, preview = false }: { token: strin
         </div>
       )
     }
-    const value = typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''
+    const value = q.type === 'date' ? (dateOf(answers[q.id]) ?? '') : typeof answers[q.id] === 'string' ? (answers[q.id] as string) : ''
+    const hour = hourOf(answers[q.id])
+    // A date that also asks for the hour keeps both halves together in one answer.
+    const setDate = (date: string) => change(q.id, q.hours ? { ...(date ? { date } : {}), ...(hour ? { hour } : {}) } : date)
+    const setHour = (next: string) => change(q.id, { ...(value ? { date: value } : {}), hour: next })
     return (
       <div className="xo-q" key={q.id} id={`xo-q-${q.id}`}>
         <label className="xo-label" htmlFor={id}>{q.label}{optional(q)}</label>
         {q.help ? <p className="xo-help" id={`${id}-help`}>{q.help}</p> : null}
         {q.type === 'date' ? (
-          <DatePicker id={id} value={value} onChange={(v) => change(q.id, v)} invalid={bad(q.id)} describedBy={q.help ? `${id}-help` : undefined} />
+          <>
+            <DatePicker id={id} value={value} onChange={setDate} invalid={bad(q.id)} describedBy={q.help ? `${id}-help` : undefined} />
+            {q.hours ? (
+              <div className="xo-hours" role="radiogroup" aria-labelledby={`${id}-hour-label`}>
+                <span className="xo-t2" id={`${id}-hour-label`}>באיזו שעה?</span>
+                <div className="xo-chips">
+                  {hoursOf(q).map((h) => (
+                    <label key={h}>
+                      <input type="radio" name={`${id}-hour`} checked={hour === h} onChange={() => setHour(h)} />
+                      <span dir="ltr">{h}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </>
         ) : q.type === 'textarea' ? (
           <>
             <textarea className="xo-in" id={id} value={value} maxLength={q.maxLength ?? 2000} aria-invalid={bad(q.id) || undefined} aria-describedby={q.help ? `${id}-help` : undefined} onChange={(e) => change(q.id, e.target.value)} style={q.required ? undefined : { minHeight: 96 }} />
