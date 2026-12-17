@@ -6,22 +6,18 @@ import { CrmSyncButton } from '@/components/companies/CrmSyncButton'
 import { CompanyHeader } from '@/components/companies/CompanyHeader'
 import { LINKED_NOTE, SOURCE_LABELS, isLinked, sourceOf } from '@/components/companies/SourceBadge'
 import { withSource } from '@/components/companies/SourceGate'
-import { CrmDocumentImport } from '@/components/companies/CrmDocumentImport'
-import { CrmBusinessImport } from '@/components/crm/CrmBusinessImport'
 import { DocumentsTable } from '@/components/documents/DocumentsTable'
 import { CompanySetupCard } from '@/components/follow-up/CompanySetupCard'
 import { BackLink } from '@/components/nav/BackLink'
 import { readReturnTo, withReturnTo } from '@/lib/return-to'
 import { getSession } from '@/server/auth/session'
 import { crmObjectTypeFor, getCompany } from '@/server/companies/companies'
-import { listBusinessDocuments } from '@/server/crm/business-documents'
 import { companyJoiningProgress } from '@/server/progress/evidence'
 import { JoiningProgressPanel } from '@/components/progress/JoiningProgressPanel'
 import { getDb, schema } from '@/server/db'
 import { countDocuments, listDocuments, type ListFilter } from '@/server/documents/queries'
 import { tasksForCompany } from '@/server/follow-up/tasks'
 import { groupsForCompany } from '@/server/groups/groups'
-import { tagsForCompanies } from '@/server/tags/tags'
 
 const DOC_FILTERS: { key: ListFilter; label: string }[] = [
   { key: 'all', label: 'הכול' },
@@ -61,18 +57,10 @@ export default async function CompanyPage({
     : 'all'
 
   const joining = await companyJoiningProgress(session.organizationId, id)
-  const [documents, counts, quotes, memberOf, tagMap, setupTasks] = await Promise.all([
+  const [documents, counts, memberOf, setupTasks] = await Promise.all([
     listDocuments(session, { companyId: id, filter, pageSize: 100 }),
     countDocuments(session, { companyId: id }),
-    // Only when that tab is open: it is a live CRM call, not a local count.
-    tab === 'crm' && company.crmRecordId
-      ? listBusinessDocuments({
-          crmObjectType: crmObjectTypeFor(company),
-          crmRecordId: company.crmRecordId,
-        }).catch(() => [])
-      : Promise.resolve([]),
     groupsForCompany(session, id),
-    tagsForCompanies(session.organizationId, [id]),
     tasksForCompany(session.organizationId, id),
   ])
   // Every follow-up task this company carries — a campaign may open several
@@ -103,7 +91,7 @@ export default async function CompanyPage({
     <AppShell>
       <BackLink returnTo={returnTo} fallback={listHref} />
 
-      <CompanyHeader company={company} noun={noun} crmAppUrl={process.env.FIREBERRY_APP_URL ?? null} isAdmin={session.isAdmin} startEditing={query.edit === '1'} tags={tagMap.get(id) ?? []} />
+      <CompanyHeader company={company} noun={noun} crmAppUrl={process.env.FIREBERRY_APP_URL ?? null} isAdmin={session.isAdmin} startEditing={query.edit === '1'} />
 
       {joining ? (
         <section className="mt-4 rounded-[var(--radius-card)] border border-line bg-surface p-4">
@@ -262,32 +250,6 @@ export default async function CompanyPage({
               <dd className="mt-0.5 text-sm text-fg">{company.crmObjectType === 1 ? 'לקוח' : 'ספק'}</dd>
             </div>
           </dl>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-line p-4">
-              {/* The record is a quote for suppliers and customers alike; which
-                  print template it comes out on is machinery, and stays out of
-                  the label. */}
-              <h3 className="text-sm font-semibold text-fg">
-                הצעות מחיר{quotes.length > 0 ? ` (${quotes.length})` : ''}
-              </h3>
-              <p className="mt-1 text-xs text-muted">
-                הצעות המחיר של {company.name} ב-Fireberry, עם כל השורות שבהן.
-              </p>
-              <div className="mt-3">
-                <CrmBusinessImport companyId={company.id} kind={company.kind} />
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-line p-4">
-              <h3 className="text-sm font-semibold text-fg">קבצים מצורפים</h3>
-              <p className="mt-1 text-xs text-muted">
-                קובצי PDF שכבר מצורפים לרשומה עצמה ב-Fireberry.
-              </p>
-              <div className="mt-3">
-                <CrmDocumentImport companyId={company.id} />
-              </div>
-            </div>
-          </div>
         </div>
       ) : null}
     </AppShell>

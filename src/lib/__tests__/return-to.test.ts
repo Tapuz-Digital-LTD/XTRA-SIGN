@@ -35,7 +35,7 @@ describe('safeReturnTo', () => {
 
 describe('readReturnTo', () => {
   it('is the validated path or null', () => {
-    expect(readReturnTo('/tracking?view=waiting')).toBe('/tracking?view=waiting')
+    expect(readReturnTo('/projects?view=waiting')).toBe('/projects?view=waiting')
     expect(readReturnTo('https://evil.example')).toBeNull()
     expect(readReturnTo(undefined)).toBeNull()
   })
@@ -77,9 +77,8 @@ describe('describeReturn', () => {
     expect(describeReturn('/projects/abc?tab=audience&view=waiting')).toBe('חזרה לקמפיין')
     expect(describeReturn('/projects?view=signing')).toBe('חזרה לקמפיינים')
     expect(describeReturn('/suppliers?source=xtra')).toBe('חזרה לספקים')
-    expect(describeReturn('/suppliers/reports?source=all')).toBe('חזרה לספקים')
+    expect(describeReturn('/suppliers/groups?source=all')).toBe('חזרה לספקים')
     expect(describeReturn('/customers')).toBe('חזרה ללקוחות')
-    expect(describeReturn('/tracking?view=waiting')).toBe('חזרה למעקב')
     expect(describeReturn('/agreements?filter=pending&page=2')).toBe('חזרה להסכמים')
     expect(describeReturn('/documents')).toBe('חזרה להסכמים')
     expect(describeReturn('/documents/9?returnTo=%2Fagreements')).toBe('חזרה להסכם')

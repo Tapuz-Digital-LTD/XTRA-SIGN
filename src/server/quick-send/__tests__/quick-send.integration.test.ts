@@ -2,7 +2,9 @@ import { and, eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { StaffSession } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
-import { createComposedDocument } from '@/server/documents/compose'
+import { PDFDocument } from 'pdf-lib'
+import { processDocumentVersion } from '@/server/documents/process-document'
+import { uploadDocument } from '@/server/documents/upload-document'
 import * as saveFieldsModule from '@/server/documents/save-fields'
 import { loadFields, saveFields } from '@/server/documents/save-fields'
 import { listGroups } from '@/server/groups/groups'
@@ -35,8 +37,10 @@ beforeAll(async () => {
   session = { userId: user.id, organizationId: orgId, email: 'rep@xtra.test', name: 'Rep', isAdmin: true }
   const [company] = await db.insert(schema.companies).values({ organizationId: orgId, kind: 'supplier', name: 'ספק קיים', contactName: 'דנה', contactPhone: '+972500000333', contactEmail: 'dana@example.com', source: 'xtra' }).returning({ id: schema.companies.id })
   companyId = company.id
-  const composed = await createComposedDocument({ session, title: 'הסכם', text: '# תנאים\nהספק מתחייב.', companyId })
+  const composed = await uploadDocument({ session, buffer: await blankPdf(1), filename: 'הסכם.pdf', companyId })
   if (!composed.ok) throw new Error(composed.message)
+  const processed = await processDocumentVersion({ agreementId: composed.agreementId, organizationId: orgId, versionId: composed.versionId, actor: session.email })
+  if (!processed.ok) throw new Error('processing failed')
   const saved = await saveFields({ session, agreementId: composed.agreementId, fields: [SIGNATURE, TAX_ID] })
   if (!saved.ok) throw new Error(saved.message)
   const template = await createTemplateFromAgreement({ session, agreementId: composed.agreementId, name: 'תבנית' })
@@ -186,3 +190,10 @@ describe('quick send', () => {
     expect(sent.status).toBe('sent')
   })
 })
+
+/** A blank A4 PDF of `pages` pages — what a supplier's document arrives as. */
+async function blankPdf(pages: number): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  for (let i = 0; i < pages; i++) doc.addPage([595, 842])
+  return Buffer.from(await doc.save())
+}
