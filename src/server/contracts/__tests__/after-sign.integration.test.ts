@@ -7,7 +7,7 @@ import type { Providers } from '../notify'
 
 vi.mock('@/server/crm/html-to-pdf', () => ({ renderDocumentToPdf: async () => Buffer.from('%PDF-1.7 test') }))
 
-const { listForms, saveAgent, signContract, contractIdForAgent, contractStatus } = await import('../contracts')
+const { listForms, saveAgent, signContract, contractIdForAgent, contractStatus, runContractAction } = await import('../contracts')
 const { notifySigned, resendToSigner, sendToOffice, officeEmail, saveOfficeEmail, DEFAULT_OFFICE_EMAIL } = await import('../notify')
 const { saveContractToCrm } = await import('../crm')
 
@@ -63,6 +63,34 @@ describe('the agent key', () => {
     expect(await contractIdForAgent(one.token, two.agentKey)).toBeNull()
     expect(await contractIdForAgent(one.token, undefined)).toBeNull()
     expect(await contractIdForAgent('short', one.agentKey)).toBeNull()
+  })
+
+  it('stops working a day after the signing', async () => {
+    const one = await signed()
+    expect(await contractIdForAgent(one.token, one.agentKey, new Date(Date.now() + 23 * 3600_000))).toBe(one.id)
+    expect(await contractIdForAgent(one.token, one.agentKey, new Date(Date.now() + 25 * 3600_000))).toBeNull()
+  })
+
+  it('sends from the device only to the office and the agent, and only a few times', async () => {
+    const one = await signed()
+    const refused = await runContractAction(one.id, 'office', { email: 'someone@elsewhere.test' }, 'device')
+    expect(refused).toMatchObject({ ok: false })
+    expect(!refused.ok && refused.message).toContain('רק לכתובות של המשרד')
+    expect((await contractStatus(one.id))!.messages).toEqual([])
+    // The office's own domain and the agent's address pass the device rule (the send itself has no provider in tests).
+    for (const email of [DEFAULT_OFFICE_EMAIL, `accounts@${DEFAULT_OFFICE_EMAIL.split('@')[1]}`, 'dana@xtra.test']) {
+      const r = await runContractAction(one.id, 'office', { email }, 'device')
+      expect(r.ok ? '' : r.message).not.toContain('רק לכתובות של המשרד')
+    }
+    // Staff, signed in, may send anywhere.
+    const staff = await runContractAction(one.id, 'office', { email: 'someone@elsewhere.test' })
+    expect(staff.ok ? '' : staff.message).not.toContain('רק לכתובות של המשרד')
+
+    const at = new Date().toISOString()
+    await db.update(schema.contracts).set({ messages: Array.from({ length: 5 }, () => ({ to: DEFAULT_OFFICE_EMAIL, channel: 'email', kind: 'office', ok: true, at })) }).where(eq(schema.contracts.id, one.id))
+    const capped = await runContractAction(one.id, 'office', { email: DEFAULT_OFFICE_EMAIL }, 'device')
+    expect(!capped.ok && capped.message).toContain('מספר השליחות')
+    expect((await contractStatus(one.id))!.messages).toHaveLength(5)
   })
 })
 

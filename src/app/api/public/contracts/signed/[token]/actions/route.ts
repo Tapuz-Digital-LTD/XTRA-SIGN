@@ -2,10 +2,13 @@ import { NextResponse } from 'next/server'
 import { readAction } from '@/server/contracts/actions-http'
 import { contractIdForAgent, contractStatus, runContractAction } from '@/server/contracts/contracts'
 import { consume } from '@/server/http/rate-limit'
+import { clientIp } from '@/server/log'
 
 /**
  * The done screen's buttons, on the device that signed. The signer's link alone
- * does not open them: the request must carry the agent key returned at signing.
+ * does not open them: the request must carry the agent key returned at
+ * signing, which works for a day. No login stands behind that key, so what it
+ * may send is narrow (see `runContractAction`) and counted per link and per IP.
  */
 export async function POST(request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params
@@ -13,12 +16,13 @@ export async function POST(request: Request, context: { params: Promise<{ token:
   if ('response' in read) return read.response
   // Looking is cheap and polled; sending is counted.
   if (read.action !== 'status') {
-    const gate = await consume('contractAccess', token.slice(0, 64))
-    if (!gate.allowed) return NextResponse.json({ error: { message: 'יותר מדי פעולות ברצף. נסו שוב בעוד כמה דקות.' } }, { status: 429 })
+    const ip = clientIp(request)
+    const gates = [await consume('contractAccess', token.slice(0, 64)), ...(ip ? [await consume('contractDevice', `ip:${ip}`)] : [])]
+    if (gates.some((g) => !g.allowed)) return NextResponse.json({ error: { message: 'יותר מדי פעולות ברצף. נסו שוב בעוד כמה דקות.' } }, { status: 429 })
   }
   const id = await contractIdForAgent(token, read.body.key)
   if (!id) return NextResponse.json({ error: { message: 'אין הרשאה לפעולה הזו.' } }, { status: 403 })
   if (read.action === 'status') return NextResponse.json({ status: await contractStatus(id) })
-  const result = await runContractAction(id, read.action, read.body)
+  const result = await runContractAction(id, read.action, read.body, 'device')
   return NextResponse.json(result.ok ? { status: result.status } : { error: { message: result.message }, status: result.status }, { status: result.ok ? 200 : 422 })
 }

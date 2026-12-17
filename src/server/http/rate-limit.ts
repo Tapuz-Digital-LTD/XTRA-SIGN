@@ -52,6 +52,8 @@ export const LIMITS = {
   contractSign: { limit: 20, windowMs: 15 * 60_000 },
   // The done screen's buttons and the signed copy's download, per link.
   contractAccess: { limit: 60, windowMs: 15 * 60_000 },
+  // What one address may send from done screens altogether, however many agreements it signed.
+  contractDevice: { limit: 30, windowMs: 15 * 60_000 },
   // Opening XTRA Sign inside the CRM: one proof per browser a month, so this only ever bounds a script.
   embedHandshake: { limit: 30, windowMs: 15 * 60_000 },
 } as const satisfies Record<string, LimitRule>

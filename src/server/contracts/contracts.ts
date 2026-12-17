@@ -397,11 +397,15 @@ export type ContractStatus = {
 
 export type ContractAction = 'status' | 'resend' | 'office' | 'crm'
 
-/** The agreement behind a signer link, but only for the device holding its agent key. */
-export async function contractIdForAgent(token: string, key: unknown): Promise<string | null> {
+/** The done screen is for the meeting the agreement was signed in: its key stops working a day later. */
+const DEVICE_KEY_MS = 24 * 60 * 60_000
+
+/** The agreement behind a signer link, but only for the device holding its agent key, and only for a day. */
+export async function contractIdForAgent(token: string, key: unknown, now = new Date()): Promise<string | null> {
   if (!/^[\w-]{20,64}$/.test(token) || typeof key !== 'string' || !/^[\w-]{20,64}$/.test(key)) return null
-  const [row] = await getDb().select({ id: schema.contracts.id, hash: schema.contracts.agentKeyHash }).from(schema.contracts).where(eq(schema.contracts.accessToken, token)).limit(1)
-  return row?.hash && safeEqualHex(row.hash, hashToken(key)) ? row.id : null
+  const [row] = await getDb().select({ id: schema.contracts.id, hash: schema.contracts.agentKeyHash, signedAt: schema.contracts.signedAt }).from(schema.contracts).where(eq(schema.contracts.accessToken, token)).limit(1)
+  if (!row?.hash || !safeEqualHex(row.hash, hashToken(key))) return null
+  return now.getTime() - row.signedAt.getTime() <= DEVICE_KEY_MS ? row.id : null
 }
 
 export async function contractIdForStaff(session: StaffSession, id: string): Promise<string | null> {
@@ -424,17 +428,38 @@ export async function contractStatus(contractId: string): Promise<ContractStatus
 }
 
 /** One button press, for whoever was already allowed to press it. */
-export async function runContractAction(contractId: string, action: ContractAction, body: Record<string, unknown>): Promise<{ ok: true; status: ContractStatus } | { ok: false; message: string; status: ContractStatus | null }> {
-  let failure: string | null = null
-  if (action === 'resend') {
-    const r = await resendToSigner(contractId)
-    if (!r.ok) failure = r.message
-  } else if (action === 'office') {
-    const r = await sendToOffice(contractId, typeof body.email === 'string' ? body.email : '')
-    if (!r.ok) failure = r.message
-  } else if (action === 'crm') {
-    const r = await saveContractToCrm(contractId)
-    if (!r.ok) failure = r.message
+/**
+ * What the signing device may send, per agreement. The public link needs no
+ * login, so whoever holds it could sign a made-up agreement and use its done
+ * screen to send mail in XTRA's name: the device therefore reaches only the
+ * signer's own contact and the office, a few times. Staff, signed in, are not
+ * bound by this.
+ */
+const DEVICE_MAX = { signer: 8, office: 5 }
+
+async function deviceRefusal(contractId: string, action: ContractAction, body: Record<string, unknown>): Promise<string | null> {
+  if (action !== 'resend' && action !== 'office') return null
+  const [c] = await getDb().select({ organizationId: schema.contracts.organizationId, agentId: schema.contracts.agentId, messages: schema.contracts.messages }).from(schema.contracts).where(eq(schema.contracts.id, contractId)).limit(1)
+  if (!c) return 'ההסכם לא נמצא.'
+  const kind = action === 'resend' ? 'signer' : 'office'
+  const sent = ((c.messages as ContractMessage[]) ?? []).filter((m) => m.kind === kind).length
+  if (sent >= DEVICE_MAX[kind]) return 'הגעתם למספר השליחות האפשרי מהמכשיר הזה. לשליחה נוספת היכנסו למסך ההסכמים ב-XTRA Sign.'
+  if (action === 'office') {
+    const to = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+    const office = (await officeEmail(c.organizationId)).toLowerCase()
+    const [agent] = c.agentId ? await getDb().select({ email: schema.contractAgents.email }).from(schema.contractAgents).where(eq(schema.contractAgents.id, c.agentId)).limit(1) : []
+    const domain = office.split('@')[1]
+    const allowed = to === office || to === agent?.email?.toLowerCase() || (Boolean(domain) && to.endsWith(`@${domain}`))
+    if (!allowed) return `מהמכשיר הזה אפשר לשלוח רק לכתובות של המשרד${domain ? ` (‎@${domain}‎)` : ''}. לכתובת אחרת שולחים ממסך ההסכמים ב-XTRA Sign.`
+  }
+  return null
+}
+
+export async function runContractAction(contractId: string, action: ContractAction, body: Record<string, unknown>, from: 'staff' | 'device' = 'staff'): Promise<{ ok: true; status: ContractStatus } | { ok: false; message: string; status: ContractStatus | null }> {
+  let failure: string | null = from === 'device' ? await deviceRefusal(contractId, action, body) : null
+  if (!failure) {
+    const done = action === 'resend' ? await resendToSigner(contractId) : action === 'office' ? await sendToOffice(contractId, typeof body.email === 'string' ? body.email : '') : action === 'crm' ? await saveContractToCrm(contractId) : null
+    if (done && !done.ok) failure = done.message
   }
   const status = await contractStatus(contractId)
   if (failure || !status) return { ok: false, message: failure ?? 'ההסכם לא נמצא.', status }
