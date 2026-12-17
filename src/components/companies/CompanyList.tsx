@@ -11,11 +11,7 @@ import { withSource } from '@/components/companies/SourceGate'
 import { AddToGroupButton } from '@/components/groups/AddToGroupButton'
 import { currentUrlFor, withReturnTo } from '@/lib/return-to'
 import { NewGroupButton } from '@/components/groups/NewGroupButton'
-import { BulkBar } from '@/components/tags/BulkBar'
-import { TagChips } from '@/components/tags/TagChips'
-import { TagFilter, type TagsMode } from '@/components/tags/TagFilter'
 import type { CompanyListItem, CompanySource } from '@/server/companies/companies'
-import type { Tag } from '@/server/tags/tags'
 
 /**
  * One space (suppliers or customers), one source at a time: a searchable,
@@ -37,9 +33,6 @@ export function CompanyList({
   crmEnabled,
   isAdmin = false,
   archivedView = false,
-  tags = [],
-  activeTags = [],
-  tagsMode = 'all',
 }: {
   companies: CompanyListItem[]
   kind: 'supplier' | 'customer'
@@ -56,11 +49,6 @@ export function CompanyList({
   isAdmin?: boolean
   /** The archive instead of the active list. */
   archivedView?: boolean
-  /** The organization's company tags, shown as filter chips. */
-  tags?: Tag[]
-  /** The tags currently filtered on, from the URL. */
-  activeTags?: string[]
-  tagsMode?: TagsMode
 }) {
   const router = useRouter()
   // This list, filters and all: a card opened from it comes back here.
@@ -104,17 +92,16 @@ export function CompanyList({
   // filtering must happen in the query, not over the loaded rows. As-you-type,
   // no button, no Enter — the URL is pushed 300ms after the last keystroke.
   const firstRender = useRef(true)
-  const activeTagsKey = activeTags.join(',')
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false
       return
     }
     const t = setTimeout(() => {
-      router.push(withSource(basePath, source, { q: query.trim() || undefined, tags: activeTagsKey || undefined, tagsMode: tagsMode === 'any' ? 'any' : undefined }))
+      router.push(withSource(basePath, source, { q: query.trim() || undefined }))
     }, 300)
     return () => clearTimeout(t)
-  }, [query, basePath, source, router, activeTagsKey, tagsMode])
+  }, [query, basePath, source, router])
 
   async function sync() {
     setConfirmSync(false)
@@ -201,7 +188,6 @@ export function CompanyList({
         </div>
       </div>
 
-      <TagFilter tags={tags} selected={activeTags} mode={tagsMode} />
 
       {confirmSync ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setConfirmSync(false)}>
@@ -263,18 +249,15 @@ export function CompanyList({
       ) : null}
 
       {selected.size > 0 ? (
-        <BulkBar
-          companyIds={selectedList}
-          rows={companies.filter((c) => selected.has(c.id))}
-          onDone={() => {
-            setSelected(new Set())
-            router.refresh()
-          }}
-          onClear={() => setSelected(new Set())}
-        >
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-brand bg-blue-50 px-3 py-2">
+          <span className="text-sm font-semibold text-fg">נבחרו {selectedList.length}</span>
+          <button type="button" onClick={() => downloadCsv(companies.filter((c) => selected.has(c.id)))} className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm text-fg transition hover:border-brand">ייצוא</button>
           <AddToGroupButton companyIds={selectedList} onDone={() => setSelected(new Set())} />
           <NewGroupButton companyIds={selectedList} label="צור פרויקט מהבחירה" defaultKind={kind} />
-        </BulkBar>
+          <button type="button" onClick={() => setSelected(new Set())} className="ms-auto inline-flex min-h-11 items-center px-2 text-sm text-brand underline-offset-4 hover:underline">
+            ביטול
+          </button>
+        </div>
       ) : null}
 
       {companies.length === 0 ? (
@@ -331,7 +314,6 @@ export function CompanyList({
                       <span className="mt-0.5 block truncate text-xs text-muted">
                         {[company.contactName, company.contactPhone].filter(Boolean).join(' · ') || '—'}
                       </span>
-                      <TagChips tags={company.tags} className="mt-1" />
                       {isLinked(company) ? <span className="mt-0.5 block text-xs text-muted">{LINKED_NOTE}</span> : null}
                     </span>
                   </label>
@@ -397,7 +379,6 @@ export function CompanyList({
                         unclipped long name spills over the next column. */}
                     <td className="overflow-hidden px-4 py-3 font-medium text-fg">
                       <span className="block truncate" title={company.name}>{company.name}</span>
-                      <TagChips tags={company.tags} className="mt-1 font-normal" />
                     </td>
                     <td className="truncate px-4 py-3 text-muted" dir="ltr">{company.taxId ?? '—'}</td>
                     <td className="truncate px-4 py-3 text-muted">{company.contactName ?? '—'}</td>
@@ -452,4 +433,28 @@ export function CompanyList({
       ) : null}
     </div>
   )
+}
+
+/**
+ * A CSV cell: quoted, with inner quotes doubled. A value Excel would run as a
+ * formula (names can come from public forms) gets a leading quote; phone
+ * numbers like +972… stay as they are.
+ */
+const formulaLike = (v: string) => /^[=@\t\r]/.test(v) || (/^[+-]/.test(v) && !/^[+-][\d\s()-]*$/.test(v))
+const cell = (value: string | null | undefined) => {
+  const v = value ?? ''
+  return `"${(formulaLike(v) ? `'${v}` : v).replace(/"/g, '""')}"`
+}
+
+/** The selected rows as a CSV; Excel opens UTF-8 correctly only with a byte-order mark. */
+function downloadCsv(rows: { name: string; taxId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null }[]) {
+  const header = ['שם', 'ח.פ / ע.מ', 'איש קשר', 'טלפון', 'אימייל']
+  const lines = rows.map((r) => [r.name, r.taxId, r.contactName, r.contactPhone, r.contactEmail].map(cell).join(','))
+  const blob = new Blob([`\uFEFF${[header.map(cell).join(','), ...lines].join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'xtra-sign-export.csv'
+  a.click()
+  URL.revokeObjectURL(url)
 }

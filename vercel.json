@@ -21,22 +21,6 @@
     "src/app/api/crm/sync/route.ts": {
       "memory": 1024,
       "maxDuration": 300
-    },
-    "src/app/api/companies/[id]/crm-documents/route.ts": {
-      "memory": 1024,
-      "maxDuration": 120
-    },
-    "src/app/api/crm/templates/route.ts": {
-      "memory": 2048,
-      "maxDuration": 300
-    },
-    "src/app/api/companies/[id]/crm-business/route.ts": {
-      "memory": 2048,
-      "maxDuration": 300
-    },
-    "src/app/api/documents/composer/route.ts": {
-      "memory": 2048,
-      "maxDuration": 300
     }
   },
   "crons": [

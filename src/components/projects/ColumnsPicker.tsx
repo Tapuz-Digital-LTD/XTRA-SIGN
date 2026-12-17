@@ -3,7 +3,11 @@
 import { useState } from 'react'
 import type { FieldMeta } from '@/server/reports/engine/types'
 import { Dialog } from './Dialog'
-import { btnLink, btnSecondary, defaultColumns, fieldClass } from './shared'
+
+const btnSecondary = 'inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-surface px-4 text-sm font-medium text-fg transition hover:border-brand disabled:opacity-50'
+const btnLink = 'inline-flex min-h-11 items-center px-1 text-sm text-brand underline-offset-4 hover:underline disabled:opacity-50'
+const fieldClass = 'min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-brand'
+const defaultColumns = (fields: FieldMeta[]) => fields.filter((f) => f.defaultVisible).map((f) => f.key)
 
 /**
  * Which columns, in which order. A searchable checklist by group on one

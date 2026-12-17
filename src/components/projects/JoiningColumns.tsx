@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { ColumnsPicker } from '@/components/reports/builder/ColumnsPicker'
+import { ColumnsPicker } from '@/components/projects/ColumnsPicker'
 import type { FormColumn } from '@/lib/form-columns'
 
 /**

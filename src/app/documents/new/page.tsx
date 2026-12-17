@@ -3,8 +3,6 @@ import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/AppShell'
 import { CompanyStep } from '@/components/documents/CompanyStep'
 import { UseTemplateButton } from '@/components/documents/UseTemplateButton'
-import { CrmDocumentImport } from '@/components/companies/CrmDocumentImport'
-import { CrmBusinessImport } from '@/components/crm/CrmBusinessImport'
 import { UploadCard } from '@/components/UploadCard'
 import { getSession } from '@/server/auth/session'
 import { getCompany } from '@/server/companies/companies'
@@ -100,19 +98,6 @@ export default async function NewDocumentPage({
           )}
         </div>
 
-        {company.crmRecordId ? (
-          <div className="rounded-[var(--radius-card)] border border-line bg-surface p-6">
-            <h2 className="text-base font-semibold text-fg">מסמך מ-Fireberry</h2>
-            <p className="mt-1 text-sm text-muted">
-              הצעת מחיר קיימת של {company.name} עם כל השורות שבה, או קובץ שכבר מצורף לרשומה.
-              הייבוא אינו משנה דבר ב-CRM.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <CrmDocumentImport companyId={company.id} />
-              <CrmBusinessImport companyId={company.id} kind={company.kind} />
-            </div>
-          </div>
-        ) : null}
       </div>
     </AppShell>
   )

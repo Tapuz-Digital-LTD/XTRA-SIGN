@@ -2,7 +2,9 @@ import { eq } from 'drizzle-orm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ForbiddenError, type StaffSession } from '@/server/auth/session'
 import { getDb, schema } from '@/server/db'
-import { createComposedDocument } from '@/server/documents/compose'
+import { PDFDocument } from 'pdf-lib'
+import { processDocumentVersion } from '@/server/documents/process-document'
+import { uploadDocument } from '@/server/documents/upload-document'
 import { loadFields, loadPageGeometry, saveFields } from '@/server/documents/save-fields'
 import { fakeStorage } from '@/test/fake-storage'
 import {
@@ -95,14 +97,11 @@ beforeAll(async () => {
   adminA = await makeUser(orgA, `admin-${suffix}@xtra.test`, true)
   bob = await makeUser(orgB, `bob-${suffix}@xtra.test`)
 
-  // A document written in the system, laid out with two fields.
-  const composed = await createComposedDocument({
-    session: alice,
-    title: 'הסכם ספק',
-    text: '# תנאים\nהספק מתחייב.\n---\nעמוד שני',
-    companyId: await makeCompany(orgA),
-  })
+  // A two-page PDF, laid out with two fields.
+  const composed = await uploadDocument({ session: alice, buffer: await blankPdf(2), filename: 'הסכם ספק.pdf', companyId: await makeCompany(orgA) })
   if (!composed.ok) throw new Error(composed.message)
+  const processed = await processDocumentVersion({ agreementId: composed.agreementId, organizationId: orgA, versionId: composed.versionId, actor: alice.email })
+  if (!processed.ok) throw new Error('processing failed')
   sourceAgreementId = composed.agreementId
 
   const saved = await saveFields({ session: alice, agreementId: sourceAgreementId, fields: [SIGNATURE, COMPANY] })
@@ -253,3 +252,10 @@ describe('managing', () => {
     )
   })
 })
+
+/** A blank A4 PDF of `pages` pages — what a supplier's document arrives as. */
+async function blankPdf(pages: number): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  for (let i = 0; i < pages; i++) doc.addPage([595, 842])
+  return Buffer.from(await doc.save())
+}
