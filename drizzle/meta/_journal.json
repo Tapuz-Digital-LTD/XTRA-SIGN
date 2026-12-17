@@ -344,6 +344,41 @@
       "when": 1796130501326,
       "tag": "0048_ops_form_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796130561326,
+      "tag": "0049_contracts",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796130621326,
+      "tag": "0050_contract_followup",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796130681326,
+      "tag": "0051_contract_invites",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796130741326,
+      "tag": "0052_contract_form_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796130801326,
+      "tag": "0053_contract_device_sends",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,18 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "functions": {
+    "src/app/api/public/contracts/signed/[token]/actions/route.ts": {
+      "memory": 1024,
+      "maxDuration": 60
+    },
+    "src/app/api/contracts/[id]/actions/route.ts": {
+      "memory": 1024,
+      "maxDuration": 60
+    },
+    "src/app/api/public/contracts/[slug]/sign/route.ts": {
+      "memory": 2048,
+      "maxDuration": 60
+    },
     "src/app/api/sign/[token]/complete/route.ts": {
       "memory": 2048,
       "maxDuration": 60
@@ -21,6 +33,14 @@
     "src/app/api/crm/sync/route.ts": {
       "memory": 1024,
       "maxDuration": 300
+    },
+    "src/app/api/public/contracts/invites/[token]/sign/route.ts": {
+      "memory": 2048,
+      "maxDuration": 60
+    },
+    "src/app/api/contracts/forms/[id]/preview/route.ts": {
+      "memory": 2048,
+      "maxDuration": 60
     }
   },
   "crons": [

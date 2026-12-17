@@ -187,3 +187,38 @@ export async function renderHtmlToPdf(
     await browser?.close().catch(() => {})
   }
 }
+
+/**
+ * A complete document we laid out ourselves (its own fonts, `@page` size and
+ * margins), with a repeating header and footer. Same inert page as above:
+ * no scripts, nothing fetched — every image and font travels as a data URI.
+ */
+export async function renderDocumentToPdf(html: string, options: { headerTemplate?: string; footerTemplate?: string } = {}): Promise<Buffer> {
+  const { executablePath, args } = await resolveBrowser()
+  let browser: Browser | null = null
+  try {
+    browser = await puppeteer.launch({ executablePath, args, headless: true })
+    const page = await browser.newPage()
+    await page.setJavaScriptEnabled(false)
+    await page.setRequestInterception(true)
+    page.on('request', (request) => {
+      if (request.url().startsWith('data:') || request.isNavigationRequest()) request.continue().catch(() => {})
+      else request.abort().catch(() => {})
+    })
+    await page.setContent(html, { waitUntil: 'load', timeout: 30_000 })
+    await page.emulateMediaType('print')
+    await page.evaluate(() => document.fonts.ready)
+    const header = Boolean(options.headerTemplate || options.footerTemplate)
+    const pdf = await page.pdf({
+      format: 'a4',
+      printBackground: true,
+      preferCSSPageSize: true,
+      displayHeaderFooter: header,
+      headerTemplate: options.headerTemplate ?? '<span></span>',
+      footerTemplate: options.footerTemplate ?? '<span></span>',
+    })
+    return Buffer.from(pdf)
+  } finally {
+    await browser?.close().catch(() => {})
+  }
+}

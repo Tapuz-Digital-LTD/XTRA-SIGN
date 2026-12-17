@@ -100,6 +100,8 @@ export const organizations = pgTable('organizations', {
   /** The operations form's default questions and who is emailed when a
    * customer finishes one, as `{ questions, recipients }`. Null = the defaults in code. */
   opsFormConfig: jsonb('ops_form_config'),
+  /** The agreement engine's settings: { officeEmail }. */
+  contractConfig: jsonb('contract_config'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 })
 
@@ -1530,4 +1532,151 @@ export const opsFormFiles = pgTable(
     removedAt: timestamp('removed_at', { withTimezone: true }),
   },
   (t) => [index('ops_form_files_form_idx').on(t.formId), uniqueIndex('ops_form_files_key_unique').on(t.storageKey)],
+)
+
+/**
+ * The agreement engine. A contract form is an agreement defined as data
+ * (steps, fields, items table, printed text — see src/lib/contracts); its
+ * public link is `/c/{slug}`. Editing a form bumps its version; a signed
+ * contract keeps its own copy of the definition it was signed on.
+ */
+export const contractForms = pgTable(
+  'contract_forms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    /** The public link's secret part. Shared freely with agents; it opens an empty form. */
+    slug: text('slug').notNull(),
+    /** What staff call it ("הסכם ספקים"); the definition carries the title signers see. */
+    name: text('name').notNull(),
+    /** Which built-in definition it was seeded from ('supplier'), or null for one built by hand. */
+    seedKey: text('seed_key'),
+    definition: jsonb('definition').notNull(),
+    version: integer('version').default(1).notNull(),
+    /** Edits made in the editor and not published yet. The live form keeps reading `definition`. */
+    draft: jsonb('draft'),
+    /** Null until its first publish: the public link of an agreement still being built does not open. */
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    /** Published from the editor at least once: a built-in agreement is then the team's own, and code updates leave it alone. */
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('contract_forms_slug_unique').on(t.slug), index('contract_forms_org_idx').on(t.organizationId)],
+)
+
+/** The people who collect signatures in the field. Not users: they never sign in. */
+export const contractAgents = pgTable(
+  'contract_agents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    email: text('email'),
+    mobile: text('mobile'),
+    /** The agent's Fireberry user, the owner of a supplier created from their agreements. */
+    crmUserId: text('crm_user_id'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('contract_agents_org_idx').on(t.organizationId)],
+)
+
+/** One signed agreement: what was filled, on which definition, and the PDF that came out. */
+export const contracts = pgTable(
+  'contracts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    formId: uuid('form_id')
+      .notNull()
+      .references(() => contractForms.id),
+    formVersion: integer('form_version').notNull(),
+    /** The definition as it was at signing, so the record reads the same after the form changes. */
+    definition: jsonb('definition').notNull(),
+    values: jsonb('values').notNull(),
+    items: jsonb('items').default([]).notNull(),
+    agentId: uuid('agent_id').references(() => contractAgents.id),
+    /** The secret behind the signer's "your signed agreement" link and the done screen's buttons. */
+    accessToken: text('access_token').notNull(),
+    // Copied out of values by role, for the list and for search.
+    businessName: text('business_name'),
+    taxId: text('tax_id'),
+    signerName: text('signer_name'),
+    email: text('email'),
+    mobile: text('mobile'),
+    signatureKey: text('signature_key').notNull(),
+    pdfKey: text('pdf_key').notNull(),
+    pdfSha256: text('pdf_sha256').notNull(),
+    signedAt: timestamp('signed_at', { withTimezone: true }).notNull(),
+    signerIp: text('signer_ip'),
+    signerUserAgent: text('signer_user_agent'),
+    crmSupplierId: text('crm_supplier_id'),
+    crmQuoteId: text('crm_quote_id'),
+    crmSavedAt: timestamp('crm_saved_at', { withTimezone: true }),
+    /** Hash of the key the signing device gets back: it, not the signer's link, unlocks the done screen's buttons. */
+    agentKeyHash: text('agent_key_hash'),
+    /** Sends made from the signing device, which has no login behind it: counted here so the cap is one atomic update. */
+    deviceResends: integer('device_resends').default(0).notNull(),
+    deviceOfficeSends: integer('device_office_sends').default(0).notNull(),
+    /** What was sent about this agreement, oldest first: [{ to, channel, kind, ok, at }]. */
+    messages: jsonb('messages').default([]).notNull(),
+    /** How far the CRM save got, so a retry resumes instead of duplicating: { supplierId, quoteId, items, quoteFile, supplierFile, createdSupplier }. */
+    crmState: jsonb('crm_state').default({}).notNull(),
+    crmError: text('crm_error'),
+    /** Signed through a private link: the invite it came from, and the staff member who sent it. */
+    inviteId: uuid('invite_id'),
+    sentBy: uuid('sent_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('contracts_access_token_unique').on(t.accessToken),
+    index('contracts_org_idx').on(t.organizationId, t.signedAt),
+    index('contracts_form_idx').on(t.formId),
+    index('contracts_tax_id_idx').on(t.organizationId, t.taxId),
+  ],
+)
+
+/**
+ * A private link to sign an agreement, sent from a CRM card: the supplier's
+ * details come filled in from the card, the items and terms are set by the
+ * staff member, and the signer may change only the definition's editable steps.
+ */
+export const contractInvites = pgTable(
+  'contract_invites',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    formId: uuid('form_id')
+      .notNull()
+      .references(() => contractForms.id),
+    formVersion: integer('form_version').notNull(),
+    definition: jsonb('definition').notNull(),
+    values: jsonb('values').notNull(),
+    items: jsonb('items').default([]).notNull(),
+    token: text('token').notNull(),
+    /** The CRM card it was sent from; the signed agreement updates this card. */
+    crmSupplierId: text('crm_supplier_id').notNull(),
+    businessName: text('business_name'),
+    email: text('email'),
+    mobile: text('mobile'),
+    sentBy: uuid('sent_by').references(() => users.id),
+    /** What was sent about this link: [{ to, channel, kind, ok, at }]. */
+    messages: jsonb('messages').default([]).notNull(),
+    reminderCount: integer('reminder_count').default(0).notNull(),
+    lastRemindedAt: timestamp('last_reminded_at', { withTimezone: true }),
+    contractId: uuid('contract_id').references(() => contracts.id),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('contract_invites_token_unique').on(t.token), index('contract_invites_supplier_idx').on(t.organizationId, t.crmSupplierId)],
 )
