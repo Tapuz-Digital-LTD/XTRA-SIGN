@@ -372,6 +372,13 @@
       "when": 1796130741326,
       "tag": "0052_contract_form_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796130801326,
+      "tag": "0053_contract_device_sends",
+      "breakpoints": true
     }
   ]
 }

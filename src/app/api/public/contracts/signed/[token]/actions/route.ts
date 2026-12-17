@@ -16,8 +16,8 @@ export async function POST(request: Request, context: { params: Promise<{ token:
   if ('response' in read) return read.response
   // Looking is cheap and polled; sending is counted.
   if (read.action !== 'status') {
-    const ip = clientIp(request)
-    const gates = [await consume('contractAccess', token.slice(0, 64)), ...(ip ? [await consume('contractDevice', `ip:${ip}`)] : [])]
+    // An address we cannot read shares one bucket with every other such request: the limit is never skipped.
+    const gates = [await consume('contractAccess', token.slice(0, 64)), await consume('contractDevice', `ip:${clientIp(request) ?? 'unknown'}`)]
     if (gates.some((g) => !g.allowed)) return NextResponse.json({ error: { message: 'יותר מדי פעולות ברצף. נסו שוב בעוד כמה דקות.' } }, { status: 429 })
   }
   const id = await contractIdForAgent(token, read.body.key)

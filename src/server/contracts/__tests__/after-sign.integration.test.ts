@@ -86,11 +86,13 @@ describe('the agent key', () => {
     const staff = await runContractAction(one.id, 'office', { email: 'someone@elsewhere.test' })
     expect(staff.ok ? '' : staff.message).not.toContain('רק לכתובות של המשרד')
 
-    const at = new Date().toISOString()
-    await db.update(schema.contracts).set({ messages: Array.from({ length: 5 }, () => ({ to: DEFAULT_OFFICE_EMAIL, channel: 'email', kind: 'office', ok: true, at })) }).where(eq(schema.contracts.id, one.id))
-    const capped = await runContractAction(one.id, 'office', { email: DEFAULT_OFFICE_EMAIL }, 'device')
-    expect(!capped.ok && capped.message).toContain('מספר השליחות')
-    expect((await contractStatus(one.id))!.messages).toHaveLength(5)
+    // Five sends per agreement, however the requests arrive: fired together, only the free slots are taken.
+    const [row] = await db.select({ used: schema.contracts.deviceOfficeSends }).from(schema.contracts).where(eq(schema.contracts.id, one.id))
+    expect(row.used).toBe(3)
+    const burst = await Promise.all(Array.from({ length: 6 }, () => runContractAction(one.id, 'office', { email: DEFAULT_OFFICE_EMAIL }, 'device')))
+    expect(burst.filter((r) => !r.ok && r.message.includes('מספר השליחות'))).toHaveLength(4)
+    const [after] = await db.select({ used: schema.contracts.deviceOfficeSends }).from(schema.contracts).where(eq(schema.contracts.id, one.id))
+    expect(after.used).toBe(5)
   })
 })
 

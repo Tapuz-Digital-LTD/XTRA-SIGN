@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { byRole, type ContractDefinition, type ContractValues, type ItemRow } from '@/lib/contracts/definition'
 import { SUPPLIER_AGREEMENT } from '@/lib/contracts/supplier-agreement'
 import { cleanSubmission, firstInvalidStep } from '@/lib/contracts/validate'
@@ -435,24 +435,29 @@ export async function contractStatus(contractId: string): Promise<ContractStatus
  * signer's own contact and the office, a few times. Staff, signed in, are not
  * bound by this.
  */
-const DEVICE_MAX = { signer: 8, office: 5 }
+const DEVICE_MAX = { resend: 3, office: 5 }
 
 async function deviceRefusal(contractId: string, action: ContractAction, body: Record<string, unknown>): Promise<string | null> {
   if (action !== 'resend' && action !== 'office') return null
-  const [c] = await getDb().select({ organizationId: schema.contracts.organizationId, agentId: schema.contracts.agentId, messages: schema.contracts.messages }).from(schema.contracts).where(eq(schema.contracts.id, contractId)).limit(1)
+  const db = getDb()
+  const [c] = await db.select({ organizationId: schema.contracts.organizationId, agentId: schema.contracts.agentId }).from(schema.contracts).where(eq(schema.contracts.id, contractId)).limit(1)
   if (!c) return 'ההסכם לא נמצא.'
-  const kind = action === 'resend' ? 'signer' : 'office'
-  const sent = ((c.messages as ContractMessage[]) ?? []).filter((m) => m.kind === kind).length
-  if (sent >= DEVICE_MAX[kind]) return 'הגעתם למספר השליחות האפשרי מהמכשיר הזה. לשליחה נוספת היכנסו למסך ההסכמים ב-XTRA Sign.'
   if (action === 'office') {
     const to = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
     const office = (await officeEmail(c.organizationId)).toLowerCase()
-    const [agent] = c.agentId ? await getDb().select({ email: schema.contractAgents.email }).from(schema.contractAgents).where(eq(schema.contractAgents.id, c.agentId)).limit(1) : []
+    const [agent] = c.agentId ? await db.select({ email: schema.contractAgents.email }).from(schema.contractAgents).where(eq(schema.contractAgents.id, c.agentId)).limit(1) : []
     const domain = office.split('@')[1]
     const allowed = to === office || to === agent?.email?.toLowerCase() || (Boolean(domain) && to.endsWith(`@${domain}`))
     if (!allowed) return `מהמכשיר הזה אפשר לשלוח רק לכתובות של המשרד${domain ? ` (‎@${domain}‎)` : ''}. לכתובת אחרת שולחים ממסך ההסכמים ב-XTRA Sign.`
   }
-  return null
+  // Takes one of the agreement's few sends, in a single update: parallel requests cannot share a slot.
+  const counter = action === 'resend' ? schema.contracts.deviceResends : schema.contracts.deviceOfficeSends
+  const [slot] = await db
+    .update(schema.contracts)
+    .set(action === 'resend' ? { deviceResends: sql`${counter} + 1` } : { deviceOfficeSends: sql`${counter} + 1` })
+    .where(and(eq(schema.contracts.id, contractId), lt(counter, DEVICE_MAX[action])))
+    .returning({ id: schema.contracts.id })
+  return slot ? null : 'הגעתם למספר השליחות האפשרי מהמכשיר הזה. לשליחה נוספת היכנסו למסך ההסכמים ב-XTRA Sign.'
 }
 
 export async function runContractAction(contractId: string, action: ContractAction, body: Record<string, unknown>, from: 'staff' | 'device' = 'staff'): Promise<{ ok: true; status: ContractStatus } | { ok: false; message: string; status: ContractStatus | null }> {

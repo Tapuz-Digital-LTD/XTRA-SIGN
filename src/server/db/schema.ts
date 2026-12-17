@@ -1623,6 +1623,9 @@ export const contracts = pgTable(
     crmSavedAt: timestamp('crm_saved_at', { withTimezone: true }),
     /** Hash of the key the signing device gets back: it, not the signer's link, unlocks the done screen's buttons. */
     agentKeyHash: text('agent_key_hash'),
+    /** Sends made from the signing device, which has no login behind it: counted here so the cap is one atomic update. */
+    deviceResends: integer('device_resends').default(0).notNull(),
+    deviceOfficeSends: integer('device_office_sends').default(0).notNull(),
     /** What was sent about this agreement, oldest first: [{ to, channel, kind, ok, at }]. */
     messages: jsonb('messages').default([]).notNull(),
     /** How far the CRM save got, so a retry resumes instead of duplicating: { supplierId, quoteId, items, quoteFile, supplierFile, createdSupplier }. */
