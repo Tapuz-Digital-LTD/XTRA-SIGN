@@ -4,6 +4,7 @@ import { OpsFormsTable } from '@/components/ops-forms/OpsFormsTable'
 import type { OpsFilter } from '@/lib/ops-form'
 import type { OpsChoices, OpsFormConfig, OpsFormRow } from '@/server/ops-forms/ops-forms'
 import type { OpsView } from '@/server/ops-forms/views'
+import { EmbedAreaNav } from './EmbedAreaNav'
 import { EmbedFrame } from './EmbedFrame'
 import { OpenDashboard } from './OpenDashboard'
 
@@ -33,7 +34,7 @@ export function EmbedOps({
       {(context, openRecord) =>
         data ? (
           <main className={`min-h-dvh bg-bg ${onRecord ? "p-3" : "p-4"}`}>
-            {onRecord ? null : <h1 className="text-xl font-bold tracking-tight text-fg">טפסי תפעול</h1>}
+            {onRecord ? null : <EmbedAreaNav current="ops" />}
             <OpsFormsTable
               key={`${openId ?? ''}:${data.viewId ?? filter}`}
               rows={data.rows}

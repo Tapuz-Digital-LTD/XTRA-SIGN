@@ -48,6 +48,10 @@ export const LIMITS = {
   // customer cannot starve another; a guessed link gets nowhere anyway.
   opsFormSave: { limit: 300, windowMs: 15 * 60_000 },
   opsFormFile: { limit: 60, windowMs: 60 * 60_000 },
+  // Signing an agreement renders a PDF. Per IP: an agent signs a few suppliers a day from one tablet.
+  contractSign: { limit: 20, windowMs: 15 * 60_000 },
+  // The done screen's buttons and the signed copy's download, per link.
+  contractAccess: { limit: 60, windowMs: 15 * 60_000 },
   // Opening XTRA Sign inside the CRM: one proof per browser a month, so this only ever bounds a script.
   embedHandshake: { limit: 30, windowMs: 15 * 60_000 },
 } as const satisfies Record<string, LimitRule>

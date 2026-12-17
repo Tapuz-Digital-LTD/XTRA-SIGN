@@ -1,4 +1,5 @@
 import { and, between, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { runInviteReminders } from '@/server/contracts/invites'
 import { runOpsFormCron } from '@/server/ops-forms/ops-forms'
 import { NextResponse } from 'next/server'
 import { notificationConfigOf } from '@/server/projects/notification-settings'
@@ -166,8 +167,14 @@ export async function GET(request: Request) {
     return { reminders: 0, updates: 0 }
   })
 
-  log.info('reminder run complete', { candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned })
-  return NextResponse.json({ ok: true, candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned, opsForms })
+  // Supplier agreements sent as a private link and not signed yet.
+  const contractInvites = await runInviteReminders().catch((error) => {
+    log.error('contract invite cron failed', { error: String(error) })
+    return 0
+  })
+
+  log.info('reminder run complete', { candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned, contractInvites })
+  return NextResponse.json({ ok: true, candidates: pending.length, sent, lapsed: lapsed.length, digests, abandoned, opsForms, contractInvites })
 }
 
 /**

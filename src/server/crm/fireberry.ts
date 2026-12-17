@@ -129,7 +129,7 @@ export class FireberryProvider implements CrmProvider {
    * deduplicate, because "is this the same company" is a judgement the operator
    * makes, not one to guess inside a POST.
    */
-  async createRecord(objectType: number, fields: Record<string, string | null>): Promise<string | null> {
+  async createRecord(objectType: number, fields: Record<string, string | number | null>, idField?: string): Promise<string | null> {
     const token = process.env.FIREBERRY_API_TOKEN
     if (!token) throw new Error('CRM is not configured')
     const base = (process.env.FIREBERRY_API_URL ?? DEFAULT_BASE).replace(/\/+$/, '')
@@ -149,8 +149,8 @@ export class FireberryProvider implements CrmProvider {
     if (!parsed.success) throw new Error('Fireberry create was refused')
 
     const record = parsed.data?.Record ?? {}
-    const idField = objectType === CUSTOMER_OBJECT ? 'accountid' : `customobject${objectType}id`
-    const id = record[idField]
+    // System objects name their id field themselves (a quote's is crmorderid); custom ones follow the pattern.
+    const id = record[idField ?? (objectType === CUSTOMER_OBJECT ? 'accountid' : `customobject${objectType}id`)]
     return typeof id === 'string' ? id : null
   }
 

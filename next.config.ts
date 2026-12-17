@@ -40,6 +40,10 @@ const nextConfig: NextConfig = {
       './src/server/signing/assets/**',
       // The 18 ₪ appendix's printed pages, appended to the agreement at registration.
       './src/server/self-service/assets/**',
+      // The signed agreement's font, logo and the company's signature.
+      './public/fonts/**',
+      './public/contracts/**',
+      './src/server/contracts/assets/**',
       './node_modules/@sparticuz/chromium/bin/**',
     ],
   },

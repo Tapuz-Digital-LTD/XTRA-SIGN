@@ -14,6 +14,7 @@ import { NotificationBell } from '@/components/NotificationBell'
  */
 const NAV = [
   { href: '/', label: 'בית' },
+  { href: '/contracts', label: 'הסכמים' },
   { href: '/suppliers', label: 'ספקים' },
   { href: '/customers', label: 'לקוחות' },
   { href: '/projects', label: 'קמפיינים' },
