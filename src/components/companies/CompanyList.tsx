@@ -435,8 +435,16 @@ export function CompanyList({
   )
 }
 
-/** A CSV cell: quoted, with inner quotes doubled. */
-const cell = (value: string | null | undefined) => `"${(value ?? '').replace(/"/g, '""')}"`
+/**
+ * A CSV cell: quoted, with inner quotes doubled. A value Excel would run as a
+ * formula (names can come from public forms) gets a leading quote; phone
+ * numbers like +972… stay as they are.
+ */
+const formulaLike = (v: string) => /^[=@\t\r]/.test(v) || (/^[+-]/.test(v) && !/^[+-][\d\s()-]*$/.test(v))
+const cell = (value: string | null | undefined) => {
+  const v = value ?? ''
+  return `"${(formulaLike(v) ? `'${v}` : v).replace(/"/g, '""')}"`
+}
 
 /** The selected rows as a CSV; Excel opens UTF-8 correctly only with a byte-order mark. */
 function downloadCsv(rows: { name: string; taxId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null }[]) {
