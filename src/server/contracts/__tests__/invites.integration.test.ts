@@ -7,7 +7,7 @@ import type { Providers } from '../notify'
 
 vi.mock('@/server/crm/html-to-pdf', () => ({ renderDocumentToPdf: async () => Buffer.from('%PDF-1.7 test') }))
 
-const { cancelInvite, createInvite, listTracking, publicInvite, remindInvite, runInviteReminders, signInvite, supplierPanel } = await import('../invites')
+const { cancelInvite, createInvite, listTracking, previewInvite, publicInvite, remindInvite, runInviteReminders, signInvite, supplierPanel } = await import('../invites')
 
 const db = getDb()
 const PNG = `data:image/png;base64,${Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(300)]).toString('base64')}`
@@ -101,6 +101,39 @@ describe('sending the link', () => {
     expect(await cancelInvite({ ...session, organizationId: crypto.randomUUID() }, r.id)).toBe(false)
     expect(await cancelInvite(session, r.id)).toBe(true)
     expect(await remindInvite(session, r.id, f.providers)).toMatchObject({ ok: false })
+  })
+})
+
+describe('the preview before sending', () => {
+  const ref = 'PREVIEW-CARD-1'
+  const body = { items, values: { paymentTerms: 'שוטף + 30', city: 'לא מהכרטיס' } }
+
+  it('shows what would be sent, and stores and sends nothing', async () => {
+    const r = await previewInvite(session, ref, body, fakeCrm().crm)
+    if (!r.ok) throw new Error(r.message)
+    expect(r.preview).toMatchObject({ values: { paymentTerms: 'שוטף + 30', city: 'צפת' }, editableSteps: [0, 2], sentBy: 'מיכל', to: { name: 'רוני בן דוד', email: 'roni@example.test' } })
+    expect(await db.select().from(schema.contractInvites).where(eq(schema.contractInvites.crmSupplierId, ref))).toEqual([])
+
+    // The very same agreement and words go out on approval.
+    const f = fakeProviders()
+    const sent = await createInvite(session, ref, body, { crm: fakeCrm().crm, providers: f.providers })
+    if (!sent.ok) throw new Error(sent.message)
+    const { values, items: rows, sentBy } = r.preview
+    expect(await publicInvite(tokenOf(sent.link))).toMatchObject({ state: 'open', values, items: rows, sentBy })
+    expect(f.sms[0].text.split('/c/i/')[0]).toBe(r.preview.sms.split('/c/i/')[0])
+  })
+
+  it('refuses what sending would refuse', async () => {
+    expect(await previewInvite(session, ref, { items: [] }, fakeCrm().crm)).toMatchObject({ ok: false })
+    expect(await previewInvite(session, ref, body, fakeCrm({ ...CARD, pcfsystemfield104: '', pcfsystemfield103: '' }).crm)).toMatchObject({ ok: false })
+  })
+
+  it('starts a correction from what was sent', async () => {
+    const panel = await supplierPanel(session, ref, fakeCrm().crm)
+    expect(panel.ok && panel).toMatchObject({ values: { paymentTerms: 'שוטף + 30', city: 'צפת' }, items: [{ discountPct: '15' }] })
+    const fresh = await supplierPanel(session, 'PREVIEW-CARD-2', fakeCrm().crm)
+    expect(fresh.ok && fresh).toMatchObject({ values: { paymentTerms: 'שוטף + 60' }, items: [] })
+    await db.delete(schema.contractInvites).where(eq(schema.contractInvites.crmSupplierId, ref))
   })
 })
 

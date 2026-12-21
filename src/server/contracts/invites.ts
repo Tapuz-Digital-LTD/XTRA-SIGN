@@ -12,13 +12,13 @@ import { publicBaseUrl } from '@/server/http/public-url'
 import { log } from '@/server/log'
 import { completeSigning, contractLink, ensureForms, listContracts, type ContractListItem, type SignMeta, type SignResult } from './contracts'
 import { saveContractToCrm, type CrmClient } from './crm'
-import { notifySigned, sendInviteMessages, type ContractMessage, type Providers } from './notify'
+import { inviteTexts, notifySigned, sendInviteMessages, type ContractMessage, type Providers } from './notify'
 
 /**
  * The private link: a staff member opens a supplier's CRM card, sets the items
- * and the terms, and sends the supplier a link. The supplier finds everything
- * filled in from the card, may correct only the definition's editable steps
- * (business, contact and bank details), and signs. The signed agreement is
+ * and the terms, sees the page the supplier will get, and sends the link. The
+ * supplier reads the whole agreement first, may correct only the definition's
+ * editable steps (business, contact and bank details), and signs. The signed agreement is
  * saved to the CRM on its own and updates that same card.
  */
 
@@ -122,9 +122,28 @@ export type SupplierPanel =
       /** The steps the staff member fills (the items and the terms), by index. */
       prepareSteps: number[]
       values: ContractValues
+      /** The items of the last link, when it was not signed: a correction starts from what was sent, not from nothing. */
+      items: ItemRow[]
       contact: { businessName: string; contactName: string; mobile: string; email: string }
       invites: InviteSummary[]
     }
+
+/** Only what the staff member sets (the terms), out of anything sent or stored. */
+function staffValues(def: ContractDefinition, from: Record<string, unknown>): ContractValues {
+  return Object.fromEntries(fieldsOfSteps(def, lockedStepIndexes(def)).flatMap((f) => (typeof from[f.key] === 'string' ? [[f.key, from[f.key] as string]] : [])))
+}
+
+/** The supplier's last link, unless it was signed. */
+async function lastUnsigned(organizationId: string, ref: string): Promise<InviteRow | null> {
+  const i = schema.contractInvites
+  const [row] = await getDb()
+    .select()
+    .from(i)
+    .where(and(eq(i.organizationId, organizationId), sql`lower(${i.crmSupplierId}) = lower(${ref})`))
+    .orderBy(desc(i.createdAt))
+    .limit(1)
+  return row && !row.contractId ? row : null
+}
 
 /** Everything the CRM card's panel shows: the form to prepare, and what was already sent to this supplier. */
 export async function supplierPanel(session: StaffSession, ref: string, crm: CardReader = new FireberryProvider()): Promise<SupplierPanel> {
@@ -133,12 +152,14 @@ export async function supplierPanel(session: StaffSession, ref: string, crm: Car
   const def = form.definition as ContractDefinition
   const read = await readCard(session, ref, crm)
   if (!read.ok) return read
-  const values = valuesFromCard(def, read.card)
+  const last = await lastUnsigned(session.organizationId, ref)
+  const values = { ...valuesFromCard(def, read.card), ...(last && staffValues(def, last.values as ContractValues)) }
   return {
     ok: true,
     definition: def,
     prepareSteps: lockedStepIndexes(def),
     values,
+    items: last ? cleanSubmission(def, {}, last.items).items : [],
     contact: { businessName: byRole(def, values, 'businessName'), contactName: byRole(def, values, 'contactName'), mobile: byRole(def, values, 'mobile'), email: byRole(def, values, 'email') },
     invites: await listInvites(session.organizationId, ref),
   }
@@ -215,25 +236,61 @@ export async function listTracking(session: StaffSession, search = '', state: 'a
 
 export type InviteResult = { ok: true; id: string; link: string; delivered: boolean } | { ok: false; message: string; errors?: Record<string, string> }
 
-/** "Send for signature" on the card: checks the items and the terms, stores the link and sends it by SMS and email. */
-export async function createInvite(session: StaffSession, ref: string, body: Record<string, unknown>, deps: { crm?: CardReader; providers?: Providers } = {}): Promise<InviteResult> {
+type Prepared = { ok: true; form: typeof schema.contractForms.$inferSelect; def: ContractDefinition; values: ContractValues; items: ItemRow[]; mobile: string; email: string }
+
+/** The agreement as it would go out now: the card's details with the staff member's items and terms, checked. */
+async function prepareInvite(session: StaffSession, ref: string, body: Record<string, unknown>, crm: CardReader): Promise<Prepared | Extract<InviteResult, { ok: false }>> {
   const form = await supplierForm(session.organizationId)
   if (!form) return { ok: false, message: 'עוד לא הוגדר הסכם לשליחה מכרטיס ספק.' }
-  const def = form.definition as ContractDefinition
-  const read = await readCard(session, ref, deps.crm ?? new FireberryProvider())
+  // Whoever sent it is on record; nobody is asked "who is signing you up" on a private link.
+  const def: ContractDefinition = { ...(form.definition as ContractDefinition), askAgent: false }
+  const read = await readCard(session, ref, crm)
   if (!read.ok) return read
 
-  // The card's details, with the staff member's own fields (the terms) on top.
-  const locked = lockedStepIndexes(def)
   const fromStaff = body.values && typeof body.values === 'object' ? (body.values as Record<string, unknown>) : {}
-  const mine = Object.fromEntries(fieldsOfSteps(def, locked).map((f) => [f.key, fromStaff[f.key]]).filter(([, v]) => typeof v === 'string'))
-  const { values, items } = cleanSubmission(def, { ...valuesFromCard(def, read.card), ...mine }, body.items)
-  const errors = Object.assign({}, ...locked.map((s) => stepErrors({ ...def, askAgent: false }, s, values, items, null))) as Record<string, string>
+  const { values, items } = cleanSubmission(def, { ...valuesFromCard(def, read.card), ...staffValues(def, fromStaff) }, body.items)
+  const errors = Object.assign({}, ...lockedStepIndexes(def).map((s) => stepErrors(def, s, values, items, null))) as Record<string, string>
   if (Object.keys(errors).length) return { ok: false, message: errors[ITEMS_KEY] ?? 'נשארו פרטים לתקן.', errors }
 
   const mobile = byRole(def, values, 'mobile')
   const email = byRole(def, values, 'email').toLowerCase()
   if (!mobile && !email) return { ok: false, message: 'לכרטיס הספק אין נייד ואין מייל של איש קשר. השלימו אותם ב-Fireberry כדי לשלוח.' }
+  return { ok: true, form, def, values, items, mobile, email }
+}
+
+export type InvitePreview = {
+  definition: ContractDefinition
+  values: ContractValues
+  items: ItemRow[]
+  editableSteps: number[]
+  sentBy: string | null
+  to: { name: string; mobile: string; email: string }
+  sms: string
+}
+
+/** What the supplier would get, before anything is stored or sent. */
+export async function previewInvite(session: StaffSession, ref: string, body: Record<string, unknown>, crm: CardReader = new FireberryProvider()): Promise<{ ok: true; preview: InvitePreview } | Extract<InviteResult, { ok: false }>> {
+  const p = await prepareInvite(session, ref, body, crm)
+  if (!p.ok) return p
+  return {
+    ok: true,
+    preview: {
+      definition: p.def,
+      values: p.values,
+      items: p.items,
+      editableSteps: editableStepIndexes(p.def),
+      sentBy: session.name,
+      to: { name: byRole(p.def, p.values, 'contactName'), mobile: p.mobile, email: p.email },
+      sms: inviteTexts(p.def, p.values, 'invite', inviteLink('…')).sms,
+    },
+  }
+}
+
+/** "Approve and send" on the preview: stores the link and sends it by SMS and email. */
+export async function createInvite(session: StaffSession, ref: string, body: Record<string, unknown>, deps: { crm?: CardReader; providers?: Providers } = {}): Promise<InviteResult> {
+  const p = await prepareInvite(session, ref, body, deps.crm ?? new FireberryProvider())
+  if (!p.ok) return p
+  const { form, def, values, items, mobile, email } = p
 
   const db = getDb()
   // One open link per supplier: a new one replaces the old.
@@ -248,8 +305,7 @@ export async function createInvite(session: StaffSession, ref: string, body: Rec
       organizationId: session.organizationId,
       formId: form.id,
       formVersion: form.version,
-      // Whoever sent it is on record; nobody is asked "who is signing you up" on a private link.
-      definition: { ...def, askAgent: false },
+      definition: def,
       values,
       items,
       token,
@@ -343,7 +399,7 @@ async function inviteByToken(token: string): Promise<InviteRow | null> {
 }
 
 export type PublicInvite =
-  | { state: 'open'; definition: ContractDefinition; values: ContractValues; items: ItemRow[]; editableSteps: number[] }
+  | { state: 'open'; definition: ContractDefinition; values: ContractValues; items: ItemRow[]; editableSteps: number[]; sentBy: string | null }
   | { state: 'signed'; signedLink: string }
   | { state: 'cancelled' }
 
@@ -356,7 +412,8 @@ export async function publicInvite(token: string): Promise<PublicInvite | null> 
   }
   if (row.cancelledAt) return { state: 'cancelled' }
   const def = row.definition as ContractDefinition
-  return { state: 'open', definition: def, values: row.values as ContractValues, items: row.items as ItemRow[], editableSteps: editableStepIndexes(def) }
+  const [sender] = row.sentBy ? await getDb().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, row.sentBy)).limit(1) : []
+  return { state: 'open', definition: def, values: row.values as ContractValues, items: row.items as ItemRow[], editableSteps: editableStepIndexes(def), sentBy: sender?.name ?? null }
 }
 
 export type InviteSignResult = { ok: true; token: string } | Extract<SignResult, { ok: false }> | { ok: false; reason: 'closed' }
