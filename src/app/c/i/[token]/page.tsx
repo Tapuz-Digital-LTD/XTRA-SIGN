@@ -1,11 +1,11 @@
 import type { Metadata } from 'next'
-import { ContractForm } from '@/components/contracts/ContractForm'
+import { InviteForm } from '@/components/contracts/InviteForm'
 import { publicInvite } from '@/server/contracts/invites'
 import '../../contract.css'
 
 /**
- * A private link: the supplier finds the agreement filled in from their CRM
- * card, checks and corrects their own details, and signs.
+ * A private link: the supplier reads what was agreed and the whole agreement,
+ * checks and completes their own details, and signs, on one page.
  */
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'XTRA · הסכם לחתימה', robots: { index: false, follow: false }, referrer: 'no-referrer' }
@@ -40,5 +40,5 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       </Notice>
     )
   }
-  return <ContractForm slug={`i:${token.slice(0, 12)}`} definition={invite.definition} agents={[]} logo={logoOf(invite.definition.company.logo)} invite={{ token, values: invite.values, items: invite.items, editableSteps: invite.editableSteps }} />
+  return <InviteForm token={token} definition={invite.definition} values={invite.values} items={invite.items} editableSteps={invite.editableSteps} sentBy={invite.sentBy} logo={logoOf(invite.definition.company.logo)} />
 }

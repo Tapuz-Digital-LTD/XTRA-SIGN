@@ -1,9 +1,10 @@
 'use client'
 
 /**
- * The public agreement form: steps, fields and the items table, all built from
+ * The agent's agreement form: steps, fields and the items table, all built from
  * the agreement's definition, then a summary and the signature. Tablet first —
  * an agent hands it across a desk. A draft stays on the device until signing.
+ * (A supplier who got a private link reads one page instead: InviteForm.)
  */
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -24,11 +25,11 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
+import { AgreementText, AgreementViewer, shown } from '@/components/contracts/AgreementView'
 import { AfterSign, type AfterSignInfo } from '@/components/contracts/AfterSign'
 import { SignaturePad } from '@/components/signer/SignaturePad'
 import {
   BANKS,
-  LETTERS,
   byRole,
   emptyValues,
   fill,
@@ -51,8 +52,6 @@ type Draft = {
   items: ItemRow[]
   agentId: string | null
 }
-/** A private link: everything is filled in, and only these steps (by index) are the signer's to change. */
-export type InviteMode = { token: string; values: ContractValues; items: ItemRow[]; editableSteps: number[] }
 type Signed = {
   token: string
   agentKey: string
@@ -92,7 +91,6 @@ const initials = (name: string) =>
     .map((w) => w[0])
     .slice(0, 2)
     .join('')
-const bankName = (n: string) => BANKS.find((b) => b.n === n)?.name ?? ''
 
 function emptyDraft(def: ContractDefinition): Draft {
   const items = itemsOf(def)
@@ -401,52 +399,7 @@ export function ItemsTable({
   )
 }
 
-function AgreementText({ def, values }: { def: ContractDefinition; values: ContractValues }) {
-  let n = 0
-  return (
-    <div className="sa-terms">
-      {def.document.map((b, i) => {
-        switch (b.type) {
-          case 'paragraph':
-            return <p key={i}>{fill(b.text, values).replace(/\*\*/g, '')}</p>
-          case 'heading':
-            return <h4 key={i}>{fill(b.text, values)}</h4>
-          case 'items':
-            n++
-            return (
-              <h4 key={i}>
-                {n}. {fill(b.title, values)} (הטבלה שמילאתם)
-              </h4>
-            )
-          case 'clause':
-            n++
-            return (
-              <div key={i}>
-                <h4>
-                  {n}. {fill(b.title, values)}
-                </h4>
-                {b.items.map((t, j) => (
-                  <p key={j}>
-                    {b.lettered ? `${LETTERS[j] ?? j + 1}. ` : ''}
-                    {fill(t, values)}
-                  </p>
-                ))}
-              </div>
-            )
-          default:
-            return null
-        }
-      })}
-    </div>
-  )
-}
-
-function shown(f: FieldDef, value: string) {
-  if (f.type === 'bank') return value ? `${bankName(value)} (${value})` : ''
-  return value
-}
-
-function Summary({ def, c, agents, goTo, canEdit }: { def: ContractDefinition; c: Ctx; agents: Agent[]; goTo: (s: number) => void; canEdit: (s: number) => boolean }) {
+function Summary({ def, c, agents, goTo }: { def: ContractDefinition; c: Ctx; agents: Agent[]; goTo: (s: number) => void }) {
   const [openTerms, setOpenTerms] = useState(false)
   const items = itemsOf(def)
   const agent = agents.find((a) => a.id === c.draft.agentId)?.name
@@ -467,11 +420,9 @@ function Summary({ def, c, agents, goTo, canEdit }: { def: ContractDefinition; c
               <section key={step.id} className="sa-sumcard" style={hasItems ? { gridColumn: '1 / -1' } : undefined}>
                 <header>
                   <h3>{step.title}</h3>
-                  {canEdit(i) && (
-                    <button type="button" className="sa-edit" onClick={() => goTo(i)}>
-                      <Pencil size={14} aria-hidden /> עריכה
-                    </button>
-                  )}
+                  <button type="button" className="sa-edit" onClick={() => goTo(i)}>
+                    <Pencil size={14} aria-hidden /> עריכה
+                  </button>
                 </header>
                 {hasItems && items && (
                   <table className="sa-rtable">
@@ -522,7 +473,9 @@ function Summary({ def, c, agents, goTo, canEdit }: { def: ContractDefinition; c
           </h3>
         </header>
         {openTerms ? (
-          <AgreementText def={def} values={c.draft.values} />
+          <div className="sa-termsscroll">
+            <AgreementText def={def} values={c.draft.values} itemsAt="הטבלה שמילאתם" />
+          </div>
         ) : (
           def.sign.termsSummary && (
             <p className="sa-help" style={{ margin: 0 }}>
@@ -540,7 +493,7 @@ function Summary({ def, c, agents, goTo, canEdit }: { def: ContractDefinition; c
 
 // ---------------------------------------------------------------------------
 
-function Done({ def, signed, onAgain, own }: { def: ContractDefinition; signed: Signed; onAgain: () => void; own: boolean }) {
+function Done({ def, signed, onAgain }: { def: ContractDefinition; signed: Signed; onAgain: () => void }) {
   const info: AfterSignInfo = {
     title: def.title,
     businessName: signed.businessName,
@@ -549,27 +502,6 @@ function Done({ def, signed, onAgain, own }: { def: ContractDefinition; signed: 
     link: `${window.location.origin}/c/signed/${signed.token}`,
     pdfHref: `/api/public/contracts/signed/${signed.token}/pdf`,
     fileName: `${def.title} - ${signed.businessName}.pdf`,
-  }
-  // The supplier signed their own link: a thank-you and their copy, none of the agent's tools.
-  if (own) {
-    return (
-      <div className="sa-wrap">
-        <div className="sa-card sa-done">
-          <div className="ic">
-            <Check size={40} strokeWidth={3} aria-hidden />
-          </div>
-          <h2 className="sa-h">תודה, ההסכם נחתם</h2>
-          <p className="sa-sub" style={{ margin: 0 }}>
-            העותק החתום נשלח אליכם במייל וב-SMS. אפשר גם להוריד אותו כאן.
-          </p>
-          <div style={{ marginTop: 22 }}>
-            <a className="sa-btn" href={`${info.pdfHref}?download=1`}>
-              הורדת ההסכם החתום
-            </a>
-          </div>
-        </div>
-      </div>
-    )
   }
   return (
     <div className="sa-wrap">
@@ -595,16 +527,13 @@ function Done({ def, signed, onAgain, own }: { def: ContractDefinition; signed: 
 
 // ---------------------------------------------------------------------------
 
-export function ContractForm({ slug, definition: def, agents, logo, invite, preview }: { slug: string; definition: ContractDefinition; agents: Agent[]; logo: string | null; invite?: InviteMode; /** The editor's try-out: nothing is kept on the device and nothing is signed. */ preview?: boolean }) {
+export function ContractForm({ slug, definition: def, agents, logo, preview }: { slug: string; definition: ContractDefinition; agents: Agent[]; logo: string | null; /** The editor's try-out: nothing is kept on the device and nothing is signed. */ preview?: boolean }) {
   const draftKey = `contract-draft:${slug}`
   const itemsDef = itemsOf(def)
-  // The steps shown, as indexes into the definition: all of them, or only the signer's own on a private link.
-  const order = invite ? invite.editableSteps : def.steps.map((_, i) => i)
-  const signStep = order.length
-  const titles = [...order.map((i) => def.steps[i].title), def.sign.title]
-  const initial = (): Draft => (invite ? { values: { ...emptyValues(def), ...invite.values }, items: invite.items, agentId: null } : emptyDraft(def))
+  const signStep = def.steps.length
+  const titles = [...def.steps.map((s) => s.title), def.sign.title]
 
-  const [draft, setDraft] = useState<Draft>(initial)
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(def))
   const [step, setStep] = useState(0)
   const [maxStep, setMaxStep] = useState(0)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -615,6 +544,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
   const [failure, setFailure] = useState<string | null>(null)
   const [signed, setSigned] = useState<Signed | null>(null)
   const [restored, setRestored] = useState(false)
+  const [reading, setReading] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
   const dirty = useRef(false)
 
@@ -625,21 +555,13 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
     try {
       const saved = JSON.parse(raw) as Draft
       if (saved && typeof saved.values === 'object' && Array.isArray(saved.items)) {
-        let next: Draft
-        if (invite) {
-          // Only the signer's own fields come back from the device; the rest is what XTRA set.
-          const mine = [...invite.editableSteps.flatMap((i) => def.steps[i].sections.flatMap((x) => (x.kind === 'fields' ? x.fields : []))), def.sign.signer].map((f) => f.key)
-          const kept = Object.fromEntries(mine.filter((k) => typeof saved.values[k] === 'string').map((k) => [k, saved.values[k]]))
-          next = { values: { ...emptyValues(def), ...invite.values, ...kept }, items: invite.items, agentId: null }
-        } else {
-          next = { values: { ...emptyValues(def), ...saved.values }, items: saved.items, agentId: agents.some((a) => a.id === saved.agentId) ? saved.agentId : null }
-        }
+        const next: Draft = { values: { ...emptyValues(def), ...saved.values }, items: saved.items, agentId: agents.some((a) => a.id === saved.agentId) ? saved.agentId : null }
         // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the device's draft once, after hydration
         setDraft(next)
         setRestored(true)
       }
     } catch {}
-  }, [draftKey, def, agents, invite, preview])
+  }, [draftKey, def, agents, preview])
   useEffect(() => {
     if (!preview && !signed && dirty.current) localStorage.setItem(draftKey, JSON.stringify(draft))
   }, [draft, signed, draftKey, preview])
@@ -697,7 +619,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const next = () => {
-    const errs = stepErrors(def, order[step], draft.values, draft.items, draft.agentId)
+    const errs = stepErrors(def, step, draft.values, draft.items, draft.agentId)
     setErrors(errs)
     if (!focusFirstError(errs)) return
     const n = step + 1
@@ -707,7 +629,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
 
   const sign = async () => {
     for (let s = 0; s < signStep; s++) {
-      const errs = stepErrors(def, order[s], draft.values, draft.items, draft.agentId)
+      const errs = stepErrors(def, s, draft.values, draft.items, draft.agentId)
       if (Object.keys(errs).length) {
         goTo(s)
         setErrors(errs)
@@ -730,7 +652,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
     setSigning(true)
     setFailure(null)
     try {
-      const res = await fetch(invite ? `/api/public/contracts/invites/${invite.token}/sign` : `/api/public/contracts/${slug}/sign`, {
+      const res = await fetch(`/api/public/contracts/${slug}/sign`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -748,12 +670,12 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
         errors?: Record<string, string>
         error?: { message?: string }
       } | null
-      if (res.ok && body?.token && (invite || body.agentKey)) {
+      if (res.ok && body?.token && body.agentKey) {
         localStorage.removeItem(draftKey)
         dirty.current = false
         setSigned({
           token: body.token,
-          agentKey: body.agentKey ?? '',
+          agentKey: body.agentKey,
           businessName: byRole(def, draft.values, 'businessName'),
           contactName: byRole(def, draft.values, 'contactName'),
           mobile: byRole(def, draft.values, 'mobile'),
@@ -763,12 +685,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
         return
       }
       if (res.status === 422 && body?.errors) {
-        const s = typeof body.step === 'number' && body.step < def.steps.length ? order.indexOf(body.step) : signStep
-        if (s < 0) {
-          // Something is missing in a part only XTRA fills.
-          setFailure('חסר פרט בהסכם שרק XTRA יכולה להשלים. פנו לאיש הקשר שלכם ב-XTRA.')
-          return
-        }
+        const s = typeof body.step === 'number' && body.step < signStep ? body.step : signStep
         if (s !== step) goTo(s)
         setErrors(body.errors)
         focusFirstError(body.errors)
@@ -785,7 +702,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
   const reset = () => {
     dirty.current = false
     localStorage.removeItem(draftKey)
-    setDraft(initial())
+    setDraft(emptyDraft(def))
     setStep(0)
     setMaxStep(0)
     setErrors({})
@@ -797,7 +714,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
     setFailure(null)
   }
 
-  const current = step < signStep ? def.steps[order[step]] : undefined
+  const current = step < signStep ? def.steps[step] : undefined
 
   return (
     <div className="sa" dir="rtl">
@@ -808,10 +725,16 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
           <div className="t">{def.title}</div>
           {def.subtitle && <div className="s">{def.subtitle}</div>}
         </div>
+        {!signed && def.document.length > 0 && (
+          <button type="button" className="sa-read" onClick={() => setReading(true)}>
+            <FileText size={18} aria-hidden /> הצגת ההסכם לספק
+          </button>
+        )}
       </header>
+      {reading && <AgreementViewer def={def} values={draft.values} items={draft.items} onClose={() => setReading(false)} />}
 
       {signed ? (
-        <Done def={def} signed={signed} onAgain={reset} own={Boolean(invite)} />
+        <Done def={def} signed={signed} onAgain={reset} />
       ) : (
         <>
           <nav className="sa-stepper" aria-label="שלבים">
@@ -848,16 +771,11 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
                 <span>תצוגה מקדימה של הטופס. אפשר למלא ולעבור בין השלבים; שום דבר לא נשמר ולא נחתם.</span>
               </div>
             )}
-            {invite && step === 0 && !restored && (
-              <div className="sa-banner">
-                <span>מילאנו את הפרטים לפי מה שיש אצלנו. בדקו אותם, תקנו אם צריך, והמשיכו לחתימה.</span>
-              </div>
-            )}
             <div ref={cardRef} key={step} className="sa-card sa-enter">
               {current ? (
                 <>
                   <StepHead icon={ICONS[current.icon] ?? ClipboardList} title={current.title} sub={current.subtitle} />
-                  {order[step] === 0 && def.askAgent && (
+                  {step === 0 && def.askAgent && (
                     <fieldset className="sa-group">
                       <legend>מי מחתים?</legend>
                       {agents.length === 0 ? (
@@ -905,7 +823,7 @@ export function ContractForm({ slug, definition: def, agents, logo, invite, prev
               ) : (
                 <>
                   <StepHead icon={PenLine} title={def.sign.title} sub={def.sign.subtitle} />
-                  <Summary def={def} c={c} agents={agents} goTo={(i) => goTo(order.indexOf(i))} canEdit={(i) => order.includes(i)} />
+                  <Summary def={def} c={c} agents={agents} goTo={goTo} />
                   <section className="sa-sumcard sign">
                     <header>
                       <h3>חתימה</h3>

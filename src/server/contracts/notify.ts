@@ -176,6 +176,25 @@ export async function sendToOffice(contractId: string, address: string, provider
 
 // ── the private link ─────────────────────────────────────────────────────
 
+/** The words of the invitation and the reminder. The staff preview shows the same ones. */
+export function inviteTexts(def: ContractDefinition, values: ContractValues, kind: 'invite' | 'reminder', link: string) {
+  const contact = byRole(def, values, 'contactName')
+  const hello = contact ? `שלום ${contact}, ` : ''
+  return kind === 'reminder'
+    ? {
+        sms: `${hello}תזכורת: ${def.title} מחכה לחתימה שלך. הסיכום וההסכם המלא כאן: ${link}`,
+        subject: `תזכורת: ${def.title} מחכה לחתימה`,
+        title: 'ההסכם עדיין מחכה לחתימה',
+        body: 'בקישור מופיעים סיכום ההסכם והנוסח המלא. בודקים את הפרטים וחותמים באותו עמוד.',
+      }
+    : {
+        sms: `${hello}${def.title} מוכן. הסיכום וההסכם המלא כאן, לקריאה ולחתימה: ${link}`,
+        subject: `${def.title}: לקריאה ולחתימה`,
+        title: `${hello}ההסכם שלכם מוכן`,
+        body: 'בקישור מופיעים סיכום ההסכם והנוסח המלא. בודקים את הפרטים וחותמים באותו עמוד.',
+      }
+}
+
 /** The link to sign, by SMS and by email: the first sending or a reminder. Recorded on the invite, sent or not. */
 export async function sendInviteMessages(inviteId: string, kind: 'invite' | 'reminder', providers: Providers = defaultProviders()): Promise<ContractMessage[]> {
   const [row] = await getDb().select().from(schema.contractInvites).where(eq(schema.contractInvites.id, inviteId)).limit(1)
@@ -183,16 +202,13 @@ export async function sendInviteMessages(inviteId: string, kind: 'invite' | 'rem
   const def = row.definition as ContractDefinition
   const contact = byRole(def, row.values as ContractValues, 'contactName')
   const link = `${publicBaseUrl()}/c/i/${row.token}`
-  const hello = contact ? `שלום ${contact}, ` : ''
+  const t = inviteTexts(def, row.values as ContractValues, kind, link)
   const out: ContractMessage[] = []
-  if (row.mobile) {
-    const text = kind === 'reminder' ? `${hello}תזכורת: ${def.title} מחכה לחתימה שלך. זה לוקח כמה דקות: ${link}` : `${hello}${def.title} מוכן לחתימה דיגיטלית. הפרטים כבר מולאו, נשאר לבדוק ולחתום: ${link}`
-    out.push(await attempt('signer', 'sms', row.mobile, () => providers.sms.send({ to: row.mobile!, text })))
-  }
+  if (row.mobile) out.push(await attempt('signer', 'sms', row.mobile, () => providers.sms.send({ to: row.mobile!, text: t.sms })))
   if (row.email) {
     const mail = await renderEmail(
-      kind === 'reminder' ? `תזכורת: ${def.title} מחכה לחתימה` : `${def.title} — לחתימה דיגיטלית`,
-      createElement(NoticeEmail, { brand: brand(), title: kind === 'reminder' ? 'ההסכם עדיין מחכה לחתימה' : `${hello}ההסכם מוכן לחתימה`, body: 'הפרטים כבר מולאו בשבילכם. נשאר לבדוק אותם, לתקן אם צריך, ולחתום. זה לוקח כמה דקות.', facts: row.businessName ? [{ label: 'עסק', value: row.businessName }] : [], ctaLabel: 'לבדיקה ולחתימה', ctaUrl: link }),
+      t.subject,
+      createElement(NoticeEmail, { brand: brand(), title: t.title, body: t.body, facts: row.businessName ? [{ label: 'עסק', value: row.businessName }] : [], ctaLabel: 'לקריאת ההסכם ולחתימה', ctaUrl: link }),
     )
     out.push(await attempt('signer', 'email', row.email, () => providers.email.send({ to: row.email!, subject: mail.subject, html: mail.html, text: mail.text, recipientName: contact, fromName: 'XTRA' })))
   }

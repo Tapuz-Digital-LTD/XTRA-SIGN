@@ -15,8 +15,18 @@
 /* Header */
 .sa-top { display: flex; align-items: center; gap: 16px; padding: 12px 28px; background: #fff; border-bottom: 1px solid var(--line); }
 .sa-top img { height: 40px; }
-.sa-toptitle .t { font-weight: 700; font-size: 18px; }
+.sa-toptitle .t { margin: 0; font-weight: 700; font-size: 18px; }
 .sa-toptitle .s { font-size: 13.5px; color: var(--muted); }
+
+/* "Show the agreement": in the header at every step, and the way back from it. */
+.sa-read { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 100px; background: var(--blue-8); color: #3f48e0; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.sa-read:hover { background: var(--blue-12); }
+.sa-top .sa-read { margin-inline-start: auto; }
+@media (max-width: 640px) {
+  .sa-top:has(.sa-read) { flex-wrap: wrap; padding-inline: 16px; }
+  .sa-top:has(.sa-read) .sa-toptitle { flex: 1; min-width: 0; }
+  .sa-top .sa-read { width: 100%; justify-content: center; }
+}
 
 /* Stepper */
 .sa-stepper { position: sticky; top: 0; z-index: 20; background: rgba(248, 248, 255, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 14px 20px 10px; }
@@ -65,6 +75,7 @@
 .sa-input:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 4px var(--blue-8); }
 .sa-input::placeholder { color: #9a9cb3; }
 .sa-input.ltr { direction: ltr; text-align: right; }
+.sa-input.ltr:placeholder-shown { direction: rtl; }
 .sa-input.bad { border-color: var(--err); background: #fff; }
 select.sa-input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, #5f6275 50%), linear-gradient(135deg, #5f6275 50%, transparent 50%); background-position: 18px 22px, 23px 22px; background-size: 5px 5px; background-repeat: no-repeat; padding-left: 36px; cursor: pointer; }
 .sa-help, .sa-err { min-height: 22px; font-size: 13px; line-height: 1.4; padding-top: 4px; }
@@ -142,9 +153,11 @@ select.sa-input { appearance: none; background-image: linear-gradient(45deg, tra
 .sa-rtable td { padding: 9px 10px; border-top: 1px solid var(--line); }
 .sa-terms-line { margin-top: 10px; font-size: 14.5px; color: var(--muted); }
 .sa-terms-line b { color: var(--text); }
-.sa-terms { max-height: 340px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 14px 18px; font-size: 14.5px; line-height: 1.7; }
-.sa-terms h4 { margin: 12px 0 4px; font-size: 14.5px; }
+.sa-termsscroll { max-height: 340px; overflow: auto; background: var(--bg); border-radius: 8px; padding: 14px 18px; }
+.sa-terms { font-size: 14.5px; line-height: 1.7; }
+.sa-terms h4 { margin: 12px 0 4px; font-size: 14.5px; font-weight: 700; }
 .sa-terms p { margin: 0 0 6px; }
+.sa-terms .lettered { display: grid; grid-template-columns: 22px minmax(0, 1fr); }
 .sa-link { color: var(--blue); font-weight: 700; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; min-height: 32px; }
 .sa-sumcard.sign { border-color: rgba(80, 89, 255, .35); background: linear-gradient(180deg, #fff, #fbfbff); }
 .sa-padwrap { margin-top: 4px; }
@@ -208,3 +221,85 @@ textarea.sa-input { height: auto; min-height: 110px; padding: 12px 14px; resize:
 .sa.sa-embed { min-height: 0; padding-bottom: 0; background: transparent; }
 .sa.sa-embed .sa-auto { margin-top: 0; }
 .sa.sa-embed .sa-tiles { grid-template-columns: 1fr; }
+
+/* The private link's page (InviteForm): one white sheet, read top to bottom. */
+.sa-doc { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+.sa-doc.is-preview { min-height: 0; padding-bottom: 0; background: transparent; }
+.sa-doc { --edge: max(32px, calc((100% - 960px) / 2 + 48px)); }
+.sa-doc .sa-top { padding-inline: var(--edge); }
+.sa-docnav { position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, .96); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.sa-docnav div { padding-inline: var(--edge); display: flex; gap: 28px; }
+.sa-docnav button { position: relative; min-height: 48px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.sa-docnav button:hover { color: var(--text); }
+.sa-docnav button[aria-current] { color: var(--text); font-weight: 700; }
+.sa-docnav button[aria-current]::after { content: ''; position: absolute; inset-inline: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--blue); }
+
+.sa-sheet { max-width: 960px; margin: 32px auto 0; padding: 0 48px; background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
+.is-preview .sa-sheet { margin-top: 0; }
+
+/* A part: its name on the side, its content next to it. */
+.sa-part { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 40px; padding: 40px 0; border-top: 1px solid var(--line); scroll-margin-top: 49px; }
+.sa-part:first-child { border-top: 0; }
+.sa-part > header h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.sa-part > header p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.sa-part .sa-terms { max-width: 68ch; font-size: 15.5px; line-height: 1.75; }
+.sa-part .sa-terms > :first-child, .sa-part .sa-terms > :first-child > h4:first-child { margin-top: 0; }
+.sa-part .sa-terms p { margin-bottom: 10px; }
+.sa-part .sa-terms h4 { margin: 28px 0 8px; font-size: 16px; line-height: 1.5; }
+.sa-termsbox { margin: 8px 0; padding: 12px 16px; border-radius: 8px; background: var(--bg); }
+.sa-termsbox p { margin: 0; }
+.sa-termsscroll .sa-termsbox { background: #fff; }
+
+/* What was agreed: the numbers from the phone call, at a glance. */
+.sa-deal { list-style: none; margin: 0; padding: 0; }
+.sa-deal li { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.sa-deal li:first-child { padding-top: 0; }
+.sa-deal .n { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.sa-deal .d { display: block; margin-top: 2px; font-size: 14.5px; font-weight: 400; color: var(--muted); }
+.sa-deal .p { flex: none; max-width: 55%; text-align: left; }
+.sa-deal .p b { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sa-deal .p span { display: block; margin-top: 4px; font-size: 13.5px; color: var(--muted); }
+.sa-deal .p.word b { font-size: 20px; line-height: 1.3; }
+.sa-dealnote { margin: 14px 0 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+
+.sa-mine { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sa-mine > h3 { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
+.sa-mine > .sa-help { margin-bottom: 14px; }
+.sa-mine + .sa-mine { margin-top: 24px; padding-top: 28px; border-top: 1px solid var(--line); }
+.sa-mine .sa-group:last-child { margin-bottom: 0; }
+/* Fields people must find on a white page: an edge and hints that pass the contrast rules. */
+.sa-doc .sa-grid { row-gap: 10px; }
+.sa-doc .sa-mine .two > .sa-field:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.sa-doc .sa-input { background-color: #fff; border-color: #8d90b5; }
+.sa-doc .sa-input:hover { border-color: var(--muted); }
+.sa-doc .sa-input:focus { border-color: var(--blue); }
+.sa-doc .sa-input.bad { border-color: var(--err); }
+.sa-doc .sa-input::placeholder, .sa-doc .tj-pad-hint { color: #6b6e88; }
+.sa-doc .sa-mine:disabled .sa-input { background-color: var(--bg); border-color: var(--line); color: var(--text); opacity: 1; cursor: default; }
+.sa-doc .sa-padwrap { margin-top: 14px; }
+.sa-doc .sa-pad { border: 1.5px solid #8d90b5; }
+.sa-doc .tj-pad-clear { min-height: 44px; margin-bottom: 4px; }
+.sa-doc .sa-check { margin-top: 18px; }
+.sa-signrow { margin-top: 20px; }
+.sa-signrow .sa-btn { min-width: 260px; font-size: 19px; }
+.sa-left { margin: 14px 0 0; font-size: 14.5px; line-height: 1.5; font-weight: 700; color: var(--err); }
+.sa-padempty { display: grid; place-items: center; height: 140px; border: 2px dashed rgba(80, 89, 255, .35); border-radius: var(--r); color: var(--muted); }
+
+/* In the long agreement, the name of the part stays beside the text. */
+@media (min-width: 861px) { .sa-part > header { position: sticky; top: 89px; align-self: start; } }
+@media (max-width: 860px) {
+  .sa-sheet { margin-top: 20px; padding: 0 32px; }
+  .sa-part { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 32px 0; }
+}
+@media (max-width: 640px) {
+  .sa-doc { --edge: 20px; }
+  .sa-docnav div { gap: 0; justify-content: space-between; }
+  .sa-sheet { margin: 0; padding: 0 20px; border-width: 0 0 1px; border-radius: 0; }
+  .is-preview .sa-sheet { border-width: 1px; border-radius: var(--r); }
+  .sa-signrow .sa-btn { width: 100%; }
+}
+
+/* The same sheet over the agent's form (AgreementViewer). */
+.sa-viewer { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0 0 48px; border: 0; overflow-y: auto; overscroll-behavior: contain; }
+.sa-viewbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; padding: 10px var(--edge); background: #fff; border-bottom: 1px solid var(--line); font-weight: 700; }
+.sa-viewbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
